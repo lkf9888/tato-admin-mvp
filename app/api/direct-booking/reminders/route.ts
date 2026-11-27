@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
 
+import { runContractReminderScan } from "@/lib/contract-reminders";
 import { runDirectBookingScan } from "@/lib/direct-booking-reminders";
 
 export const runtime = "nodejs";
@@ -21,12 +22,17 @@ function hasValidSecret(request: Request) {
 /**
  * Called every 15 minutes by `.github/workflows/booking-reminders.yml`:
  * pick-up and return reminders, the held-deposit reminder, and the
- * clean-up of unpaid checkouts' documents (`runDirectBookingScan`).
+ * clean-up of unpaid checkouts' documents (`runDirectBookingScan`), and
+ * contract expiry and signing reminders (`runContractReminderScan`).
  */
 export async function POST(request: Request) {
   if (!hasValidSecret(request)) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   }
   const result = await runDirectBookingScan();
-  return NextResponse.json({ ok: true, ...result });
+  // Contracts ride the same schedule: expiry and signing reminders (v1.93.0).
+  const contracts = await runContractReminderScan().catch((error) => ({
+    error: error instanceof Error ? error.message : String(error),
+  }));
+  return NextResponse.json({ ok: true, ...result, contracts });
 }

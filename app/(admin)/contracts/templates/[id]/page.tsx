@@ -2,11 +2,13 @@ import { notFound } from "next/navigation";
 import ContractsClient from "../../ContractsClient";
 import { requireCurrentAdminContext } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getI18n } from "@/lib/i18n-server";
 
 type Params = Promise<{ id: string }>;
 
 export default async function EditContractTemplatePage({ params }: { params: Params }) {
   const { workspace } = await requireCurrentAdminContext();
+  const { locale } = await getI18n();
 
   const { id } = await params;
   const [template, textPresets] = await Promise.all([
@@ -27,6 +29,7 @@ export default async function EditContractTemplatePage({ params }: { params: Par
 
   return (
     <ContractsClient
+      locale={locale}
       userId={workspace.id}
       templates={[JSON.parse(JSON.stringify(template))]}
       envelopes={[]}

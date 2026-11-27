@@ -14,9 +14,15 @@ import {
   type EnvelopeField,
   type SubmittedValue,
 } from "@/lib/contract-envelope";
-import { finalizeEnvelopeIfComplete, sendCompletionEmails } from "@/lib/contract-finalize";
+import { sendContractDeclinedEmail } from "@/lib/contract-email";
+import {
+  contractTeamRecipients,
+  finalizeEnvelopeIfComplete,
+  sendCompletionEmails,
+} from "@/lib/contract-finalize";
 import { isoDateIn, writeContractAuditLog } from "@/lib/contract-signing";
 import { prisma } from "@/lib/prisma";
+import { getWorkspaceMailIdentity } from "@/lib/site-sender";
 
 // The last signer's submit reads the document, embeds fonts, stamps and
 // writes the signed PDF; give it room rather than a platform default.
@@ -148,6 +154,7 @@ export async function POST(
   }
 
   const body = await req.json().catch(() => null);
+  if (body?.action === "decline") return decline(req, recipient, body?.reason);
   // The page has always asked for this tick; now the answer is recorded.
   if (body?.consent !== true) {
     return NextResponse.json({ error: "consent_required" }, { status: 400 });
@@ -401,4 +408,62 @@ function withToken(url: string | null | undefined, token: string) {
 function getPublicBase(req: NextRequest) {
   const origin = req.headers.get("origin") || new URL(req.url).origin;
   return (process.env.APP_URL || origin).replace(/\/$/, "");
+}
+
+/**
+ * A signer says no. One person declining ends the envelope -- the others
+ * cannot complete a contract without them -- and the workspace is told.
+ */
+async function decline(
+  req: NextRequest,
+  recipient: NonNullable<Awaited<ReturnType<typeof findRecipient>>>,
+  rawReason: unknown,
+) {
+  const reason = typeof rawReason === "string" ? rawReason.trim().slice(0, 1000) : "";
+  const now = new Date();
+  const envelopeId = recipient.envelope.id;
+  const workspaceId = recipient.envelope.workspaceId;
+  const outcome = await prisma.$transaction(async (tx) => {
+    const declined = await tx.contractRecipient.updateMany({
+      where: { id: recipient.id, status: { in: ["PENDING", "VIEWED"] } },
+      data: { status: "DECLINED", declinedAt: now, declineReason: reason || null },
+    });
+    if (declined.count === 0) return false;
+    const voided = await tx.contractEnvelope.updateMany({
+      where: { id: envelopeId, status: { in: ["SENT", "PARTIALLY_SIGNED"] } },
+      data: { status: "VOIDED", voidedAt: now, voidReason: `declined: ${recipient.name}` },
+    });
+    // Completed or voided meanwhile: the decline does not land either.
+    if (voided.count === 0) throw new Error("envelope_closed");
+    return true;
+  }).catch(() => false);
+  if (!outcome) {
+    return NextResponse.json({ error: "This signing request can no longer be declined." }, { status: 400 });
+  }
+  await writeContractAuditLog({
+    workspaceId,
+    envelopeId,
+    recipientId: recipient.id,
+    event: "DECLINED",
+    req,
+    metadata: { reason: reason || null },
+  });
+  after(async () => {
+    const [identity, admins] = await Promise.all([
+      getWorkspaceMailIdentity(workspaceId),
+      contractTeamRecipients(workspaceId),
+    ]);
+    for (const admin of admins) {
+      await sendContractDeclinedEmail({
+        to: admin.email,
+        hostName: admin.name,
+        signerName: recipient.name,
+        contractTitle: recipient.envelope.title,
+        reason,
+        brandName: identity.brandName,
+        from: identity.from,
+      }).catch(() => {});
+    }
+  });
+  return NextResponse.json({ ok: true, declined: true });
 }

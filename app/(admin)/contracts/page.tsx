@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { requireCurrentAdminContext } from "@/lib/auth";
 import { healStuckEnvelopes } from "@/lib/contract-finalize";
 import { prisma } from "@/lib/prisma";
+import { getI18n } from "@/lib/i18n-server";
 import { getAppUrl } from "@/lib/stripe";
 import ContractsClient from "./ContractsClient";
 
@@ -10,7 +11,8 @@ import ContractsClient from "./ContractsClient";
 export const maxDuration = 300;
 
 export default async function ContractsPage() {
-  const { workspace } = await requireCurrentAdminContext();
+  const { workspace, user } = await requireCurrentAdminContext();
+  const { locale } = await getI18n();
 
   // An envelope with every signature in but no document repairs itself on
   // the next visit here; the signers cannot re-submit to unstick it.
@@ -68,7 +70,9 @@ export default async function ContractsPage() {
 
   return (
     <ContractsClient
+      locale={locale}
       userId={workspace.id}
+      userEmail={user.email}
       templates={JSON.parse(JSON.stringify(templates))}
       envelopes={JSON.parse(JSON.stringify(envelopes.map(({ order, ...envelope }) => ({
         ...envelope,

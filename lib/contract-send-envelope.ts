@@ -178,6 +178,18 @@ export async function sendEnvelope({
     });
   }
 
+  // A sender blank left empty on purpose prints empty: its default must not
+  // come back when the PDF is stamped (which falls back to defaultValue
+  // for a field with no value). Cleared in the envelope's own field copy.
+  const cleared = new Set(
+    senderValues
+      .filter((value) => value.value == null && value.checked == null)
+      .map((value) => value.fieldId),
+  );
+  const frozenFields = snapshot.fields.map((field) =>
+    cleared.has(field.id) ? { ...field, defaultValue: null } : field,
+  );
+
   const envelope = await prisma.contractEnvelope.create({
     data: {
       id: envelopeId,
@@ -195,7 +207,7 @@ export async function sendEnvelope({
       pdfPathname: snapshot.pdfPathname,
       pageCount: snapshot.pageCount,
       pageSizes: (snapshot.pageSizes ?? undefined) as Prisma.InputJsonValue | undefined,
-      fieldsSnapshot: snapshot.fields as unknown as Prisma.InputJsonValue,
+      fieldsSnapshot: frozenFields as unknown as Prisma.InputJsonValue,
       choiceSelections: snapshot.selections,
       recipients: {
         create: assignment.recipients.map((recipient, index) => ({
@@ -223,7 +235,13 @@ export async function sendEnvelope({
     envelopeId: envelope.id,
     event: "CREATED",
     req,
-    metadata: snapshot.summary.length ? { choices: snapshot.summary } : undefined,
+    // The role names as they were when sent: the certificate reads them
+    // from here, so editing the template's roles later cannot relabel who
+    // signed as what.
+    metadata: {
+      roles: template.recipients.map((role) => role.name),
+      ...(snapshot.summary.length ? { choices: snapshot.summary } : {}),
+    },
   });
   await writeContractAuditLog({
     workspaceId,
@@ -288,8 +306,12 @@ function buildSenderValues(
       const checked = controlledByChoice.has(field.id) ? checkedByChoice.has(field.id) : asked;
       return { fieldId: field.id, value: null, signature: null, checked };
     }
-    const typed = typeof record?.value === "string" ? record.value.slice(0, 5_000).trim() : "";
-    return { fieldId: field.id, value: typed || field.defaultValue || null, signature: null, checked: null };
+    // A value the form sent stands, even empty: the sender cleared the
+    // default on purpose. Only a field the form did not send takes it.
+    if (typeof record?.value === "string") {
+      return { fieldId: field.id, value: record.value.slice(0, 5_000).trim() || null, signature: null, checked: null };
+    }
+    return { fieldId: field.id, value: field.defaultValue || null, signature: null, checked: null };
   });
   return enforceRadioExclusivity(fields, values);
 }

@@ -5,7 +5,7 @@ import { readFile } from "fs/promises";
 import { BOOKING_TIME_ZONE } from "@/lib/booking-time";
 import { parseChoices } from "@/lib/contract-choices";
 import { sendContractCompletedEmail } from "@/lib/contract-email";
-import { envelopeDocument } from "@/lib/contract-envelope";
+import { envelopeDocument, roleOf } from "@/lib/contract-envelope";
 import {
   renderSignedContractPdf,
   uploadSignedContractPdf,
@@ -14,6 +14,7 @@ import {
   type ContractPdfFieldValue,
 } from "@/lib/contract-signing";
 import { prisma } from "@/lib/prisma";
+import { canOpenPath } from "@/lib/access";
 import { getWorkspaceMailIdentity } from "@/lib/site-sender";
 import { resolveUploadPath } from "@/lib/uploads";
 
@@ -59,6 +60,10 @@ export async function finalizeEnvelopeIfComplete(
       },
       recipients: { orderBy: { signingOrder: "asc" } },
       values: true,
+      auditLogs: {
+        where: { event: { in: ["SIGNED", "CREATED"] } },
+        select: { event: true, recipientId: true, ip: true, metadata: true },
+      },
     },
   });
   if (!envelope) return { status: "not_ready" };
@@ -77,11 +82,41 @@ export async function finalizeEnvelopeIfComplete(
 
   try {
     const doc = envelopeDocument(envelope);
+    const ipBySigner = new Map(
+      envelope.auditLogs.filter((log) => log.event === "SIGNED").map((log) => [log.recipientId, log.ip]),
+    );
+    // Role names as they were when sent (v1.93.0 records them); the
+    // template's current ones only for contracts sent before that.
+    const sentRoles = envelope.auditLogs
+      .filter((log) => log.event === "CREATED")
+      .map((log) => (log.metadata as { roles?: unknown } | null)?.roles)
+      .find((roles): roles is string[] => Array.isArray(roles) && roles.every((r) => typeof r === "string"));
+    const roleNames = sentRoles ?? envelope.template.recipients.map((role) => role.name);
+    const identity = await getWorkspaceMailIdentity(envelope.workspaceId);
+    const workspaceName = envelope.workspaceId
+      ? (await prisma.workspace.findUnique({ where: { id: envelope.workspaceId }, select: { name: true } }))?.name
+      : null;
     const rendered = await renderSignedContractPdf({
       templatePdfUrl: doc.pdfPathname,
       fields: doc.fields.map(toPdfField),
       values: envelope.values.map(toPdfValue),
       timeZone: BOOKING_TIME_ZONE,
+      certificate: {
+        title: envelope.title,
+        envelopeId: envelope.id,
+        brandName: identity.brandName?.trim() || workspaceName?.trim() || "TATO",
+        sentAt: envelope.sentAt,
+        completedAt: new Date(),
+        choices: choiceSummary(envelope.choiceSelections, envelope.template.choices),
+        signers: envelope.recipients.map((recipient) => ({
+          name: recipient.name,
+          email: recipient.email,
+          role: roleNames[roleOf(recipient) - 1] ?? null,
+          viewedAt: recipient.viewedAt,
+          signedAt: recipient.signedAt,
+          ip: ipBySigner.get(recipient.id) ?? null,
+        })),
+      },
     });
     const blob = await uploadSignedContractPdf({
       envelopeId: envelope.id,
@@ -187,11 +222,11 @@ export async function sendCompletionEmails(envelopeId: string, req?: Request) {
   const envelope = await prisma.contractEnvelope.findUnique({
     where: { id: envelopeId },
     include: {
-      workspace: { select: { users: { select: { email: true, name: true } } } },
       recipients: { orderBy: { signingOrder: "asc" } },
     },
   });
   if (!envelope?.signedPdfUrl || !envelope.signedPdfPathname) return;
+  const admins = await contractTeamRecipients(envelope.workspaceId);
 
   let attachment: { filename: string; content: Buffer; contentType: string } | undefined;
   try {
@@ -221,7 +256,7 @@ export async function sendCompletionEmails(envelopeId: string, req?: Request) {
       name: email,
       url: envelope.signedPdfUrl!,
     })),
-    ...(envelope.workspace?.users ?? []).map((admin) => ({
+    ...admins.map((admin) => ({
       to: admin.email,
       name: admin.name || "Admin",
       url: envelope.signedPdfUrl!,
@@ -335,4 +370,20 @@ export async function healStuckEnvelopes(
     }
   }
   return stuck.length;
+}
+
+/**
+ * The team members a contract's mail goes to: those who may open the
+ * contracts page. A viewer, or a member limited to other pages, is not
+ * sent a renter's name, signed agreement or reason for declining.
+ */
+export async function contractTeamRecipients(workspaceId: string | null) {
+  if (!workspaceId) return [];
+  const users = await prisma.user.findMany({
+    where: { workspaceId },
+    select: { email: true, name: true, role: true, pageAccess: true, vehicleScope: true },
+  });
+  return users
+    .filter((user) => user.role !== "VIEWER" && canOpenPath(user, "/contracts"))
+    .map((user) => ({ email: user.email, name: user.name }));
 }

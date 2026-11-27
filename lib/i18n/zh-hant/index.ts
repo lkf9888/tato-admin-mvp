@@ -7,6 +7,7 @@ export * from "./billing";
 export * from "./booking";
 export * from "./calendar";
 export * from "./contact";
+export * from "./contracts";
 export * from "./dashboard";
 export * from "./direct-booking";
 export * from "./fleet";

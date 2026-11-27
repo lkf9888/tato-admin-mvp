@@ -6,7 +6,30 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-type FieldType = "SIGNATURE" | "TEXT" | "DATE" | "CHECKBOX" | "REDACTION";
+import { getMessages, type Locale, type Messages } from "@/lib/i18n";
+
+import SenderDocumentFill, { type FillField, type FillValue } from "./SenderDocumentFill";
+
+type ContractsCopy = Messages["contracts"];
+
+type FieldType =
+  | "SIGNATURE"
+  | "TEXT"
+  | "DATE"
+  | "CHECKBOX"
+  | "REDACTION"
+  | "INITIALS"
+  | "DATE_SIGNED"
+  | "FULL_NAME"
+  | "RADIO";
+
+/** Role 0: filled in by the sender in the send form, locked for every signer. */
+const SENDER_ROLE = 0;
+/** Types the sender can fill before sending; the rest belong to someone who signs. */
+const SENDER_TYPES = new Set<FieldType>(["TEXT", "DATE", "CHECKBOX", "RADIO"]);
+const TICKABLE_TYPES = new Set<FieldType>(["CHECKBOX", "RADIO"]);
+/** Filled in by the server at signing: nobody types them. */
+const AUTO_TYPES = new Set<FieldType>(["DATE_SIGNED", "FULL_NAME"]);
 
 type TemplateField = {
   id: string;
@@ -23,6 +46,9 @@ type TemplateField = {
   defaultValue: string | null;
   fontSize: number | null;
   sortOrder: number;
+  /** RADIO only: options sharing a group pick exactly one. */
+  groupName?: string | null;
+  optionValue?: string | null;
 };
 
 type Template = {
@@ -107,14 +133,6 @@ type TextPreset = {
   createdAt: string;
 };
 
-const FIELD_TYPE_LABELS: Record<FieldType, string> = {
-  SIGNATURE: "签名框",
-  TEXT: "文本框",
-  DATE: "日期框",
-  CHECKBOX: "勾选框",
-  REDACTION: "文字涂改",
-};
-
 const PDF_ZOOM_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const RECIPIENT_COLORS = [
   { border: "#2563eb", bg: "rgba(37, 99, 235, 0.18)", text: "#1d4ed8" },
@@ -125,6 +143,7 @@ const RECIPIENT_COLORS = [
   { border: "#0891b2", bg: "rgba(8, 145, 178, 0.16)", text: "#0e7490" },
 ];
 const REDACTION_COLOR = { border: "#111827", bg: "rgba(17, 24, 39, 0.24)", text: "#111827" };
+const SENDER_COLOR = { border: "#b45309", bg: "rgba(245, 158, 11, 0.2)", text: "#92400e" };
 
 const PdfPageCanvas = dynamic(
   () => import("@/components/pdf-page-canvas").then((module) => module.PdfPageCanvas),
@@ -167,7 +186,7 @@ async function readJsonResponse<T extends Record<string, unknown> = Record<strin
   }
 }
 
-async function uploadContractFile(_pathname: string, file: File) {
+async function uploadContractFile(_pathname: string, file: File, failedMessage: string) {
   const formData = new FormData();
   formData.set("file", file);
   const res = await fetch("/api/contracts/templates/upload-token", {
@@ -182,7 +201,7 @@ async function uploadContractFile(_pathname: string, file: File) {
     size?: number;
     error?: string;
   }>(res);
-  if (!res.ok) throw new Error(payload.error || "文件上传失败。");
+  if (!res.ok) throw new Error(payload.error || failedMessage);
   return payload;
 }
 
@@ -226,19 +245,25 @@ function isSamePageSize(left: PageSize, right: PageSize) {
 
 export default function ContractsClient({
   userId,
+  userEmail = null,
   templates: initialTemplates,
   envelopes: initialEnvelopes,
   textPresets: initialTextPresets,
   bookings,
   mode = "manage",
+  locale,
 }: {
   userId: string;
+  /** The signed-in admin's email: their own turn to sign is a "sign now" link. */
+  userEmail?: string | null;
   templates: Template[];
   envelopes: Envelope[];
   textPresets: TextPreset[];
   bookings: BookingOption[];
   mode?: ContractMode;
+  locale: Locale;
 }) {
+  const copy = getMessages(locale).contracts;
   const router = useRouter();
   const [templates, setTemplates] = useState(initialTemplates);
   const [envelopes, setEnvelopes] = useState(initialEnvelopes);
@@ -278,6 +303,21 @@ export default function ContractsClient({
     { name: "", email: "", include: true },
   ]);
   const [bulkRecipientIndex, setBulkRecipientIndex] = useState(1);
+  /** What the sender typed or ticked for the template's sender fields. */
+  const [senderInputs, setSenderInputs] = useState<Record<string, FillValue>>({});
+  /** Required blanks found empty on the last send attempt, outlined on the page. */
+  const [sendMissing, setSendMissing] = useState<Set<string>>(() => new Set());
+  /** What is wrong with the send form, said beside the send button. */
+  const [sendError, setSendError] = useState<string | null>(null);
+  /** How the last send went, under the send button. */
+  const [sendResult, setSendResult] = useState<{ ok: boolean; text: string } | null>(null);
+  /** The earlier contract whose answers were copied in, if any. */
+  const [copiedFrom, setCopiedFrom] = useState("");
+  /** The signing link just copied, so its button can say so. */
+  const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [sendCc, setSendCc] = useState("");
+  const [sendExpiresDays, setSendExpiresDays] = useState("");
+  const [sendReminderDays, setSendReminderDays] = useState("");
   const [templateRecipients, setTemplateRecipients] = useState<DraftRecipient[]>(
     initialTemplates[0]?.recipients?.length
       ? initialTemplates[0].recipients.map((recipient: TemplateRecipient) => ({
@@ -285,7 +325,10 @@ export default function ContractsClient({
           email: recipient.email,
           optional: recipient.optional === true,
         }))
-      : [{ name: "", email: "" }],
+      : mode === "create"
+        ? // A new template starts as 车主 + 租客, the shape nearly every one has.
+          [{ name: copy.defaultOwnerRole, email: userEmail || "" }, { name: copy.defaultRenterRole, email: "" }]
+        : [{ name: "", email: "" }],
   );
   const [recipientSaveStatus, setRecipientSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [presetLabel, setPresetLabel] = useState("");
@@ -468,7 +511,7 @@ export default function ContractsClient({
 
   async function createTemplate() {
     if (!templateFile) {
-      setError("请选择 PDF 或 Word 模板。");
+      setError(copy.pickTemplateFile);
       return;
     }
     const name = uploadName.trim() || templateFile.name.replace(/\.(pdf|docx)$/i, "");
@@ -479,7 +522,7 @@ export default function ContractsClient({
     try {
       const extension = sourceType === "WORD" ? "docx" : "pdf";
       const pathname = `contracts/templates/${userId}/${Date.now()}-${safeFileStem(templateFile.name)}.${extension}`;
-      const blob = await uploadContractFile(pathname, templateFile);
+      const blob = await uploadContractFile(pathname, templateFile, copy.fileUploadFailed);
       const res = await fetch("/api/contracts/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -501,7 +544,7 @@ export default function ContractsClient({
         }),
       });
       const data = await readJsonResponse<{ template: Template; error?: string }>(res);
-      if (!res.ok || !data.template) throw new Error(data.error || "上传失败。");
+      if (!res.ok || !data.template) throw new Error(data.error || copy.uploadFailed);
       const nextRecipients = data.template.recipients?.length
         ? data.template.recipients.map((recipient: TemplateRecipient) => ({
             name: recipient.name,
@@ -520,7 +563,7 @@ export default function ContractsClient({
       setUploadName("");
       setUploadDescription("");
       setTemplateFile(null);
-      setNotice("模板已创建。");
+      setNotice(copy.templateCreated);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -529,7 +572,7 @@ export default function ContractsClient({
   }
 
   async function deleteTemplate(template: Template) {
-    const ok = window.confirm(`确认删除合约模板「${template.name}」？已有签约记录会保留。`);
+    const ok = window.confirm(copy.confirmDeleteTemplate(template.name));
     if (!ok) return;
     setBusy(`delete-template-${template.id}`);
     setError(null);
@@ -537,7 +580,7 @@ export default function ContractsClient({
     try {
       const res = await fetch(`/api/contracts/templates/${template.id}`, { method: "DELETE" });
       const data = await readJsonResponse<{ error?: string }>(res);
-      if (!res.ok) throw new Error(data.error || "删除失败。");
+      if (!res.ok) throw new Error(data.error || copy.deleteFailed);
       const nextTemplates = templates.filter((item) => item.id !== template.id);
       setTemplates(nextTemplates);
       if (selectedTemplateId === template.id) {
@@ -560,7 +603,7 @@ export default function ContractsClient({
       if (sendTemplateId === template.id) {
         setSendTemplateId("");
       }
-      setNotice("模板已删除。");
+      setNotice(copy.templateDeleted);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -570,7 +613,7 @@ export default function ContractsClient({
 
   async function appendTemplateDocument() {
     if (!selectedTemplate || !appendFile) {
-      setError("请先选择要追加的 PDF 或 Word 文件。");
+      setError(copy.pickAppendFile);
       return;
     }
     const sourceType = isWordFile(appendFile) ? "WORD" : "PDF";
@@ -580,7 +623,7 @@ export default function ContractsClient({
     try {
       const extension = sourceType === "WORD" ? "docx" : "pdf";
       const pathname = `contracts/templates/${userId}/${Date.now()}-${safeFileStem(appendFile.name)}.${extension}`;
-      const blob = await uploadContractFile(pathname, appendFile);
+      const blob = await uploadContractFile(pathname, appendFile, copy.fileUploadFailed);
       const res = await fetch(`/api/contracts/templates/${selectedTemplate.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -596,7 +639,7 @@ export default function ContractsClient({
         }),
       });
       const data = await readJsonResponse<{ template: Template; error?: string }>(res);
-      if (!res.ok || !data.template) throw new Error(data.error || "追加文件失败。");
+      if (!res.ok || !data.template) throw new Error(data.error || copy.appendFailed);
       setTemplates((prev) =>
         prev.map((item) => item.id === data.template.id ? data.template : item),
       );
@@ -604,7 +647,7 @@ export default function ContractsClient({
       setEditableContent(data.template.editableContent || editableContent);
       setFieldInsertPage(data.template.pageCount || fieldInsertPage);
       setAppendFile(null);
-      setNotice("文件已追加到模板末尾。");
+      setNotice(copy.appendDone);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -616,7 +659,7 @@ export default function ContractsClient({
     const value = presetValue.trim();
     const label = presetLabel.trim() || value.slice(0, 60);
     if (!value) {
-      setError("请先填写预存文本。");
+      setError(copy.presetValueRequired);
       return;
     }
     setBusy("preset");
@@ -629,11 +672,11 @@ export default function ContractsClient({
         body: JSON.stringify({ label, value }),
       });
       const data = await readJsonResponse<{ preset: TextPreset; error?: string }>(res);
-      if (!res.ok || !data.preset) throw new Error(data.error || "保存预存文本失败。");
+      if (!res.ok || !data.preset) throw new Error(data.error || copy.presetSaveFailed);
       setTextPresets((prev) => [data.preset, ...prev]);
       setPresetLabel("");
       setPresetValue("");
-      setNotice("预存文本已保存。");
+      setNotice(copy.presetSaved);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -642,7 +685,7 @@ export default function ContractsClient({
   }
 
   async function deleteTextPreset(preset: TextPreset) {
-    const ok = window.confirm(`确认删除预存文本「${preset.label}」？`);
+    const ok = window.confirm(copy.confirmDeletePreset(preset.label));
     if (!ok) return;
     setBusy(`delete-preset-${preset.id}`);
     setError(null);
@@ -652,7 +695,7 @@ export default function ContractsClient({
         method: "DELETE",
       });
       const data = await readJsonResponse<{ error?: string }>(res);
-      if (!res.ok) throw new Error(data.error || "删除预存文本失败。");
+      if (!res.ok) throw new Error(data.error || copy.presetDeleteFailed);
       setTextPresets((prev) => prev.filter((item) => item.id !== preset.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -685,7 +728,7 @@ export default function ContractsClient({
         body: JSON.stringify({ recipients: cleanDraftRecipients(nextRecipients) }),
       });
       const data = await readJsonResponse<{ template: Template; error?: string }>(res);
-      if (!res.ok || !data.template) throw new Error(data.error || "保存签署人失败。");
+      if (!res.ok || !data.template) throw new Error(data.error || copy.recipientsSaveFailed);
       setTemplates((prev) =>
         prev.map((item) => item.id === data.template.id ? data.template : item),
       );
@@ -716,18 +759,36 @@ export default function ContractsClient({
       {
         id,
         type,
-        label: FIELD_TYPE_LABELS[type],
-        required: type !== "REDACTION" && type !== "CHECKBOX",
+        label: copy.fieldTypes[type],
+        required: !["REDACTION", "CHECKBOX", "RADIO", "DATE_SIGNED", "FULL_NAME"].includes(type),
         recipientIndex: type === "REDACTION" ? null : 1,
         page: targetPage,
         x: 0.12,
         y: 0.12 + Math.min(prev.filter((field) => field.page === targetPage).length, 8) * 0.06,
-        width: type === "CHECKBOX" ? 0.08 : type === "REDACTION" ? 0.22 : 0.28,
-        height: type === "SIGNATURE" ? 0.08 : type === "REDACTION" ? 0.035 : 0.045,
+        width:
+          type === "CHECKBOX" || type === "RADIO"
+            ? 0.04
+            : type === "INITIALS"
+              ? 0.1
+              : type === "REDACTION"
+                ? 0.22
+                : 0.28,
+        height:
+          type === "SIGNATURE"
+            ? 0.08
+            : type === "INITIALS"
+              ? 0.05
+              : type === "CHECKBOX" || type === "RADIO"
+                ? 0.03
+                : type === "REDACTION"
+                  ? 0.035
+                  : 0.045,
         placeholder: null,
         defaultValue: null,
         fontSize: null,
         sortOrder: prev.length,
+        groupName: type === "RADIO" ? "group-1" : null,
+        optionValue: type === "RADIO" ? copy.fieldTypes[type] : null,
       },
     ]);
     setSelectedFieldId(id);
@@ -763,7 +824,7 @@ export default function ContractsClient({
     const nextField: TemplateField = {
       ...source,
       id: nextId,
-      label: source.label || FIELD_TYPE_LABELS[source.type],
+      label: source.label || copy.fieldTypes[source.type],
       x: clamp(source.x + 0.02, 0, 1 - source.width),
       y: clamp(source.y + 0.02, 0, 1 - source.height),
       sortOrder: fields.length,
@@ -785,13 +846,13 @@ export default function ContractsClient({
           recipients: cleanDraftRecipients(templateRecipients),
           fields: fields.map((field) => ({
             ...field,
-            required: field.type === "REDACTION" || field.type === "CHECKBOX" ? false : field.required,
+            required: field.type === "REDACTION" || AUTO_TYPES.has(field.type) ? false : field.required,
             recipientIndex: field.type === "REDACTION" ? null : field.recipientIndex ?? 1,
           })),
         }),
       });
       const data = await readJsonResponse<{ template: Template; error?: string }>(res);
-      if (!res.ok || !data.template) throw new Error(data.error || "保存失败。");
+      if (!res.ok || !data.template) throw new Error(data.error || copy.saveFailed);
       setTemplates((prev) =>
         prev.map((item) => item.id === data.template.id ? data.template : item),
       );
@@ -809,7 +870,7 @@ export default function ContractsClient({
       setFields(nextFields);
       setSavedFieldsSnapshot(snapshotFields(nextFields));
       setSavedRecipientsSnapshot(snapshotRecipients(nextRecipients));
-      setNotice(mode === "create" ? "模板已保存。" : "字段已保存。");
+      setNotice(mode === "create" ? copy.templateSaved : copy.fieldsSaved);
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -831,7 +892,7 @@ export default function ContractsClient({
         body: JSON.stringify({ editableContent }),
       });
       const data = await readJsonResponse<{ template: Template; error?: string }>(res);
-      if (!res.ok || !data.template) throw new Error(data.error || "保存 Word 内容失败。");
+      if (!res.ok || !data.template) throw new Error(data.error || copy.wordSaveFailed);
       setTemplates((prev) =>
         prev.map((item) => item.id === data.template.id ? data.template : item),
       );
@@ -840,7 +901,7 @@ export default function ContractsClient({
       setEditableContent(data.template.editableContent || editableContent);
       setSavedFieldsSnapshot(snapshotFields(nextFields));
       setSavedEditableSnapshot(data.template.editableContent || editableContent);
-      setNotice("Word 内容已保存，并已重新生成签署 PDF。");
+      setNotice(copy.wordSaved);
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -866,6 +927,130 @@ export default function ContractsClient({
     return ok;
   }
 
+  /** The sender's blanks on the template being sent (role 0). */
+  const sendSenderFields = useMemo(
+    () => (sendTemplate?.fields ?? []).filter((field) => field.recipientIndex === SENDER_ROLE && field.type !== "REDACTION"),
+    [sendTemplate],
+  );
+  /** Earlier contracts from the same template, whose blanks can be copied in. */
+  const copyableEnvelopes = useMemo(
+    () => (sendTemplateId ? envelopes.filter((envelope) => envelope.template?.id === sendTemplateId) : []),
+    [envelopes, sendTemplateId],
+  );
+  /** What the title becomes when the sender leaves it empty: template + renter. */
+  const defaultSendTitle = useMemo(() => {
+    if (!sendTemplate) return "";
+    const roles = sendTemplate.recipients ?? [];
+    const renterIndex = roles.length ? roles.findIndex((role) => !role.email) : 0;
+    const renter = recipients[renterIndex < 0 ? 0 : renterIndex]?.name.trim();
+    return renter ? `${sendTemplate.name} - ${renter}` : sendTemplate.name;
+  }, [sendTemplate, recipients]);
+
+  /** The sender's current answer for one of their fields, defaults filled in. */
+  function senderValueOf(field: Pick<TemplateField, "id" | "type" | "defaultValue">): FillValue {
+    if (TICKABLE_TYPES.has(field.type)) {
+      return { checked: senderInputs[field.id]?.checked ?? field.defaultValue === "true" };
+    }
+    return { value: senderInputs[field.id]?.value ?? field.defaultValue ?? "" };
+  }
+
+  function setSenderValue(field: FillField, input: FillValue) {
+    if (sendMissing.has(field.id)) {
+      setSendMissing((prev) => {
+        const next = new Set(prev);
+        next.delete(field.id);
+        return next;
+      });
+    }
+    setSenderInputs((prev) => {
+      const next = { ...prev, [field.id]: input };
+      // Picking one option of a radio group un-picks the others.
+      if (field.type === "RADIO" && input.checked) {
+        for (const other of sendSenderFields) {
+          if (other.id !== field.id && other.type === "RADIO" && (other.groupName || other.id) === (field.groupName || field.id)) {
+            next[other.id] = { checked: false };
+          }
+        }
+      }
+      return next;
+    });
+  }
+
+  /** Required sender blanks still empty, in page order. */
+  function missingSenderFields() {
+    const out: TemplateField[] = [];
+    const groups = new Map<string, { required: boolean; picked: boolean; first: TemplateField }>();
+    for (const field of sendSenderFields) {
+      if (field.type === "RADIO") {
+        const key = field.groupName || field.id;
+        const group = groups.get(key) ?? { required: false, picked: false, first: field };
+        group.required ||= field.required;
+        group.picked ||= senderValueOf(field).checked === true;
+        groups.set(key, group);
+        continue;
+      }
+      if (!field.required) continue;
+      if (field.type === "CHECKBOX") {
+        if (senderValueOf(field).checked !== true) out.push(field);
+      } else if (!(senderValueOf(field).value ?? "").trim()) {
+        out.push(field);
+      }
+    }
+    for (const group of groups.values()) if (group.required && !group.picked) out.push(group.first);
+    return out.sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+  }
+
+  function focusSenderField(id: string) {
+    const node = document.querySelector<HTMLElement>(`[data-sender-field="${id}"]`);
+    node?.scrollIntoView({ behavior: "smooth", block: "center" });
+    node?.focus({ preventScroll: true });
+  }
+
+  /** Copy the sender's blanks from an earlier contract of the same template. */
+  async function copySenderValuesFrom(envelopeId: string) {
+    setCopiedFrom(envelopeId);
+    setSendResult(null);
+    if (!envelopeId || !sendTemplate) return;
+    setBusy("copy-values");
+    setSendError(null);
+    try {
+      const res = await fetch(`/api/contracts/envelopes/${envelopeId}`);
+      const data = await readJsonResponse<{
+        envelope?: {
+          title: string;
+          values?: Array<{ fieldId: string; recipientId: string | null; value: string | null; checked: boolean | null }>;
+        };
+        error?: string;
+      }>(res);
+      if (!res.ok || !data.envelope) throw new Error(data.error || copy.loadEnvelopeFailed);
+      const senderIds = new Set(sendSenderFields.map((field) => field.id));
+      const next: Record<string, FillValue> = {};
+      for (const item of data.envelope.values ?? []) {
+        // The sender's answers only: a signer's are theirs, not the next renter's.
+        if (item.recipientId || !senderIds.has(item.fieldId)) continue;
+        next[item.fieldId] = item.checked != null ? { checked: item.checked } : { value: item.value ?? "" };
+      }
+      setSenderInputs(next);
+      setSendMissing(new Set());
+      setSendResult({ ok: true, text: copy.copiedFromEnvelope(data.envelope.title, Object.keys(next).length) });
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function copySigningLink(token: string) {
+    const url = `${window.location.origin}/sign/${token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedToken(token);
+      window.setTimeout(() => setCopiedToken((current) => (current === token ? null : current)), 2500);
+    } catch {
+      window.prompt(copy.copyLinkPrompt, url);
+    }
+  }
+
   async function sendEnvelope() {
     const roles = sendTemplate?.recipients ?? [];
     // Each row is a role's slot: its number goes with it, so leaving an
@@ -876,55 +1061,92 @@ export default function ContractsClient({
       email: item.email.trim(),
       skip: Boolean(roles[index]?.optional) && (!item.include || (!item.name.trim() && !item.email.trim())),
     }));
-    const missingRole = cleanedRecipients.find(
-      (item) => !item.skip && (!item.name || !isDraftEmail(item.email)),
-    );
-    if (!sendTemplateId || !sendTitle.trim()) {
-      setError("请选择模板，并填写标题。");
+    // Everything wrong is said at once, and the empty blanks are outlined on
+    // the page: one round trip per mistake is how sending used to feel.
+    const problems: string[] = [];
+    if (!sendTemplateId) problems.push(copy.selectTemplateRequired);
+    if (roles.length) {
+      cleanedRecipients.forEach((row, index) => {
+        if (row.skip) return;
+        const role = roles[index]?.name ?? copy.nthSigner(index + 1);
+        if (!row.name || !row.email) problems.push(copy.signerNameEmailRequired(role));
+        else if (!isDraftEmail(row.email)) problems.push(copy.signerEmailInvalid(role));
+      });
+    } else if (cleanedRecipients.every((item) => !item.name || !isDraftEmail(item.email))) {
+      problems.push(copy.atLeastOneSigner);
+    }
+    const missing = missingSenderFields();
+    setSendMissing(new Set(missing.map((field) => field.id)));
+    if (missing.length) problems.push(copy.senderBlanksMissing(missing.length));
+    if (problems.length) {
+      setSendError(problems.join(" "));
+      if (missing.length) focusSenderField(missing[0].id);
       return;
     }
-    if (roles.length ? missingRole : cleanedRecipients.every((item) => !item.name || !isDraftEmail(item.email))) {
-      const roleName = missingRole?.roleIndex ? roles[missingRole.roleIndex - 1]?.name : null;
-      setError(roleName ? `请填写「${roleName}」的姓名和有效 email。` : "请至少填写一位签署人的姓名和有效 email。");
-      return;
-    }
+    const title = sendTitle.trim() || defaultSendTitle;
     setBusy("send");
     setError(null);
     setNotice(null);
+    setSendError(null);
+    setSendResult(null);
     try {
       const res = await fetch("/api/contracts/envelopes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           templateId: sendTemplateId,
-          title: sendTitle,
+          title,
           message: sendMessage,
           orderId: sendBookingId || null,
           recipients: roles.length
             ? cleanedRecipients
             : cleanedRecipients.filter((item) => item.name && isDraftEmail(item.email)),
+          senderValues: sendSenderFields.map((field) => {
+            const current = senderValueOf(field);
+            return TICKABLE_TYPES.has(field.type)
+              ? { fieldId: field.id, checked: current.checked === true }
+              : { fieldId: field.id, value: current.value ?? "" };
+          }),
+          ccEmails: sendCc.split(/[,;\s]+/).map((item) => item.trim()).filter(Boolean),
+          expiresInDays: Number(sendExpiresDays) > 0 ? Number(sendExpiresDays) : null,
+          reminderEveryDays: Number(sendReminderDays) > 0 ? Number(sendReminderDays) : null,
         }),
       });
-      const data = await readJsonResponse<{ envelope: Envelope; emailFailures?: unknown[]; error?: string }>(res);
-      if (!res.ok || !data.envelope) throw new Error(data.error || "发送失败。");
+      const data = await readJsonResponse<{ envelope: Envelope; emailFailures?: unknown[]; error?: string; fieldId?: string }>(res);
+      if (!res.ok || !data.envelope) {
+        if (data.fieldId) {
+          setSendMissing(new Set([data.fieldId]));
+          focusSenderField(data.fieldId);
+        }
+        throw new Error(data.error || copy.sendFailed);
+      }
       setEnvelopes((prev) => [data.envelope, ...prev]);
       setSendTitle("");
       setSendMessage("");
+      setSendCc("");
+      setSenderInputs({});
+      setSendMissing(new Set());
+      setCopiedFrom("");
       setRecipients(sendTemplate ? recipientsForTemplate(sendTemplate, null) : [{ name: "", email: "", include: true }]);
-      setNotice(
+      // Said beside the button that was pressed, not at the top of a page
+      // the sender has scrolled two screens past.
+      setSendResult(
         data.emailFailures?.length
-          ? `已创建，但 ${data.emailFailures.length} 个邮件发送失败。`
-          : "已创建，第一位签署人的签约邮件已发送。",
+          ? {
+              ok: false,
+              text: copy.sentWithEmailFailures(data.emailFailures.length),
+            }
+          : { ok: true, text: copy.sent },
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setSendError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
     }
   }
 
   async function deleteEnvelopeDocument(envelope: Envelope) {
-    const ok = window.confirm(`确认删除已完成合约「${envelope.title}」？`);
+    const ok = window.confirm(copy.confirmDeleteCompleted(envelope.title));
     if (!ok) return;
     setBusy(`delete-envelope-${envelope.id}`);
     setError(null);
@@ -934,9 +1156,9 @@ export default function ContractsClient({
         method: "DELETE",
       });
       const data = await readJsonResponse<{ error?: string }>(res);
-      if (!res.ok) throw new Error(data.error || "删除历史文档失败。");
+      if (!res.ok) throw new Error(data.error || copy.deleteHistoryFailed);
       setEnvelopes((prev) => prev.filter((item) => item.id !== envelope.id));
-      setNotice("历史文档已删除。");
+      setNotice(copy.historyDeleted);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -955,8 +1177,8 @@ export default function ContractsClient({
         body: JSON.stringify({ action: "resend" }),
       });
       const data = await readJsonResponse<{ error?: string; to?: string }>(res);
-      if (!res.ok) throw new Error(data.error || "重新发送失败。");
-      setNotice(`签署邀请已重新发送到 ${data.to}。`);
+      if (!res.ok) throw new Error(data.error || copy.resendFailed);
+      setNotice(copy.resent(String(data.to)));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -978,6 +1200,11 @@ export default function ContractsClient({
 
   function selectSendTemplate(templateId: string) {
     setSendTemplateId(templateId);
+    setSenderInputs({});
+    setSendMissing(new Set());
+    setCopiedFrom("");
+    setSendError(null);
+    setSendResult(null);
     const template = templates.find((item) => item.id === templateId);
     if (!template?.recipients?.length) {
       setRecipients((current) =>
@@ -995,10 +1222,10 @@ export default function ContractsClient({
   if (mode === "manage") {
     return (
       <div className="max-w-7xl space-y-5 p-3 sm:p-6">
-        <h1 className="sr-only">电子合约签约</h1>
+        <h1 className="sr-only">{copy.pageTitle}</h1>
         <div className="flex justify-end">
           <Link href="/contracts/templates/new" className="btn-primary text-center">
-            + 创建合约模板
+            {copy.createTemplate}
           </Link>
         </div>
 
@@ -1006,17 +1233,17 @@ export default function ContractsClient({
         {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div>}
 
         <section className="card p-4">
-          <h2 className="text-lg font-semibold">合约模板</h2>
+          <h2 className="text-lg font-semibold">{copy.templatesHeading}</h2>
           <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {templates.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[var(--line-strong)] p-4 text-sm text-[var(--ink-soft)]">
-                还没有模板。点击右上角创建合约模板。
+                {copy.noTemplatesHint}
               </div>
             ) : templates.map((template) => (
               <div key={template.id} className="rounded-lg border border-[var(--line)] p-3 text-sm dark:border-neutral-800">
                 <div className="font-semibold">{template.name}</div>
                 <div className="mt-1 text-xs text-[var(--ink-soft)]">
-                  {template.pageCount} 页 · {template.fields.length} 个字段 · {template.recipients?.length || 0} 位签署人
+                  {copy.templateSummary(template.pageCount, template.fields.length, template.recipients?.length || 0)}
                 </div>
                 {template.recipients?.length ? (
                   <div className="mt-2 space-y-1 text-xs text-[var(--ink-soft)]">
@@ -1029,10 +1256,10 @@ export default function ContractsClient({
                 ) : null}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Link className="btn-secondary text-xs" href={`/contracts/templates/${template.id}`}>
-                    编辑模板
+                    {copy.editTemplate}
                   </Link>
                   <a className="btn-secondary text-xs" href={template.pdfUrl} target="_blank" rel="noreferrer">
-                    查看 PDF
+                    {copy.viewPdf}
                   </a>
                   <button
                     type="button"
@@ -1040,7 +1267,7 @@ export default function ContractsClient({
                     disabled={busy === `delete-template-${template.id}`}
                     onClick={() => deleteTemplate(template)}
                   >
-                    {busy === `delete-template-${template.id}` ? "删除中…" : "删除模板"}
+                    {busy === `delete-template-${template.id}` ? copy.deleting : copy.deleteTemplate}
                   </button>
                 </div>
               </div>
@@ -1049,14 +1276,14 @@ export default function ContractsClient({
         </section>
 
         <section className="card p-4">
-          <h2 className="text-lg font-semibold">发送给租客签署</h2>
+          <h2 className="text-lg font-semibold">{copy.sendHeading}</h2>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
             {/* The order comes first because it fills in the rest: the
                 renter, the title, and where the signed PDF is filed. */}
             <label className="block text-sm">
-              <span className="font-medium">1 · 绑定订单（可选）</span>
+              <span className="font-medium">{copy.stepBooking}</span>
               <select className="input mt-1" value={sendBookingId} onChange={(e) => fillFromBooking(e.target.value)}>
-                <option value="">不绑定订单</option>
+                <option value="">{copy.noBooking}</option>
                 {bookings.map((booking) => (
                   <option key={booking.id} value={booking.id}>
                     {booking.property.nickname || booking.property.name} · {booking.guestName || "Guest"} · {formatDate(booking.checkIn)}
@@ -1064,29 +1291,29 @@ export default function ContractsClient({
                 ))}
               </select>
               <span className="mt-1 block text-xs text-[var(--ink-soft)]">
-                选了订单会自动带出租客姓名和标题，签署完成的 PDF 也会存进这张订单。
+                {copy.bookingHint}
               </span>
             </label>
             <label className="block text-sm">
-              <span className="font-medium">2 · 选择模板</span>
+              <span className="font-medium">{copy.stepTemplate}</span>
               <select className="input mt-1" value={sendTemplateId} onChange={(e) => selectSendTemplate(e.target.value)}>
-                <option value="">选择模板</option>
+                <option value="">{copy.selectTemplate}</option>
                 {templates.map((template) => (
                   <option key={template.id} value={template.id}>{template.name}</option>
                 ))}
               </select>
             </label>
             <label className="block text-sm lg:col-span-2">
-              <span className="font-medium">3 · 合约标题</span>
-              <input className="input mt-1" value={sendTitle} onChange={(e) => setSendTitle(e.target.value)} placeholder="例如：Short-term rental agreement - 9900-1" />
+              <span className="font-medium">{copy.stepTitle}</span>
+              <input className="input mt-1" value={sendTitle} onChange={(e) => setSendTitle(e.target.value)} placeholder={defaultSendTitle ? copy.titlePlaceholderDefault(defaultSendTitle) : copy.titlePlaceholderExample} />
             </label>
             <label className="block text-sm lg:col-span-2">
-              <span className="font-medium">4 · 邮件备注</span>
-              <textarea className="input mt-1 min-h-20" value={sendMessage} onChange={(e) => setSendMessage(e.target.value)} placeholder="可选，会显示在签署邮件里。" />
+              <span className="font-medium">{copy.stepMessage}</span>
+              <textarea className="input mt-1 min-h-20" value={sendMessage} onChange={(e) => setSendMessage(e.target.value)} placeholder={copy.messagePlaceholder} />
             </label>
           </div>
           <div className="mt-4 space-y-2">
-            <div className="font-medium">5 · 签署人</div>
+            <div className="font-medium">{copy.stepSigners}</div>
             {recipients.map((recipient, index) => {
               const role = sendTemplate?.recipients?.[index];
               const left = Boolean(role?.optional) && !recipient.include;
@@ -1095,22 +1322,22 @@ export default function ContractsClient({
                   {/* The role the template defined for this slot, so each row
                       reads "2 · 租客" rather than "第 2 位". */}
                   <div className="flex items-center text-sm text-[var(--ink-soft)]">
-                    {role ? `${index + 1} · ${role.name}` : `第 ${index + 1} 位`}
+                    {role ? `${index + 1} · ${role.name}` : copy.nthSigner(index + 1)}
                   </div>
-                  <input className="input" disabled={left} value={recipient.name} onChange={(e) => updateRecipient(index, { name: e.target.value })} placeholder="姓名" />
+                  <input className="input" disabled={left} value={recipient.name} onChange={(e) => updateRecipient(index, { name: e.target.value })} placeholder={copy.namePlaceholder} />
                   <input className="input" disabled={left} value={recipient.email} onChange={(e) => updateRecipient(index, { email: e.target.value })} placeholder="Email" />
                   {role ? (
                     role.optional ? (
                       <label className="flex items-center gap-1.5 text-xs text-[var(--ink-mid)]">
                         <input type="checkbox" checked={!recipient.include} onChange={(e) => updateRecipient(index, { include: !e.target.checked })} />
-                        这次不需要
+                        {copy.notNeededThisTime}
                       </label>
                     ) : (
                       <span />
                     )
                   ) : (
                     <button type="button" className="btn-secondary text-sm" onClick={() => setRecipients((prev) => prev.filter((_, i) => i !== index))} disabled={recipients.length === 1}>
-                      删除
+                      {copy.delete}
                     </button>
                   )}
                 </div>
@@ -1118,26 +1345,100 @@ export default function ContractsClient({
             })}
             {!sendTemplate?.recipients?.length && (
               <button type="button" className="btn-secondary text-sm" onClick={() => setRecipients((prev) => [...prev, { name: "", email: "", include: true }])}>
-                + 添加签署人
+                {copy.addSigner}
               </button>
             )}
           </div>
+          {sendTemplate && sendSenderFields.length > 0 && (
+            <div className="mt-5 space-y-2">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <div className="font-medium">{copy.stepSenderFill}</div>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    {copy.senderFillHint}
+                  </p>
+                </div>
+                {copyableEnvelopes.length > 0 && (
+                  <label className="block text-sm">
+                    <span className="text-xs text-[var(--ink-soft)]">{copy.copyFromEarlier}</span>
+                    <select
+                      className="input mt-1 py-1 text-sm"
+                      value={copiedFrom}
+                      disabled={busy === "copy-values"}
+                      onChange={(event) => void copySenderValuesFrom(event.target.value)}
+                    >
+                      <option value="">{copy.selectEarlier}</option>
+                      {copyableEnvelopes.slice(0, 30).map((envelope) => (
+                        <option key={envelope.id} value={envelope.id}>
+                          {envelope.title} · {formatDate(envelope.createdAt)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <SenderDocumentFill
+                pdfUrl={sendTemplate.pdfUrl}
+                pageSizes={defaultPageSizes(sendTemplate)}
+                fields={sendTemplate.fields.filter((field) => field.type !== "REDACTION")}
+                roleNames={["", ...(sendTemplate.recipients ?? []).map((role) => role.name)]}
+                valueOf={(field) => senderValueOf(field as TemplateField)}
+                onChange={setSenderValue}
+                missingIds={sendMissing}
+                pageLabel={copy.pageN}
+                fillsHereLabel={copy.fillsHere}
+              />
+            </div>
+          )}
+          <details className="mt-5 rounded-lg border border-[var(--line)] p-3 text-sm dark:border-neutral-800">
+            <summary className="cursor-pointer font-medium">{copy.optionsSummary(sendTemplate && sendSenderFields.length > 0 ? "7" : "6")}</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <label className="block">
+                <span className="text-xs text-[var(--ink-soft)]">{copy.ccLabel}</span>
+                <input className="input mt-1" value={sendCc} onChange={(e) => setSendCc(e.target.value)} placeholder="a@example.com, b@example.com" />
+              </label>
+              <label className="block">
+                <span className="text-xs text-[var(--ink-soft)]">{copy.expiresLabel}</span>
+                <input className="input mt-1" type="number" min={1} max={365} value={sendExpiresDays} onChange={(e) => setSendExpiresDays(e.target.value)} placeholder={copy.expiresPlaceholder} />
+              </label>
+              <label className="block">
+                <span className="text-xs text-[var(--ink-soft)]">{copy.reminderLabel}</span>
+                <input className="input mt-1" type="number" min={1} max={30} value={sendReminderDays} onChange={(e) => setSendReminderDays(e.target.value)} placeholder={copy.reminderPlaceholder} />
+              </label>
+            </div>
+          </details>
+          {sendError && (
+            <div className="mt-4 rounded-lg border border-[color:var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[color:var(--bad-fg)]">
+              {sendError}
+            </div>
+          )}
           <button type="button" className="btn-primary mt-4" disabled={busy === "send"} onClick={sendEnvelope}>
-            <BusyLabel busy={busy === "send"} idle="发送签约邮件" working="发送中…" />
+            <BusyLabel busy={busy === "send"} idle={copy.sendButton} working={copy.sending} />
           </button>
+          {sendResult && (
+            <div
+              className={`mt-3 rounded-lg border p-3 text-sm ${
+                sendResult.ok
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  : "border-amber-200 bg-amber-50 text-amber-900"
+              }`}
+            >
+              {sendResult.text}
+            </div>
+          )}
         </section>
 
         <section className="card p-4">
-          <h2 className="text-lg font-semibold">签约记录</h2>
+          <h2 className="text-lg font-semibold">{copy.envelopesHeading}</h2>
           <div className="mt-3 overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="text-left text-[var(--ink-soft)]">
                 <tr className="border-b">
-                  <th className="py-2 pr-4">合约</th>
-                  <th className="py-2 pr-4">状态</th>
-                  <th className="py-2 pr-4">签署人</th>
-                  <th className="py-2 pr-4">创建日期</th>
-                  <th className="py-2 pr-4">文件</th>
+                  <th className="py-2 pr-4">{copy.columnContract}</th>
+                  <th className="py-2 pr-4">{copy.columnStatus}</th>
+                  <th className="py-2 pr-4">{copy.columnSigners}</th>
+                  <th className="py-2 pr-4">{copy.columnCreated}</th>
+                  <th className="py-2 pr-4">{copy.columnFile}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1147,20 +1448,44 @@ export default function ContractsClient({
                       <div className="font-medium">{envelope.title}</div>
                       <div className="text-xs text-[var(--ink-soft)]">{envelope.template?.name}</div>
                     </td>
-                    <td className="py-2 pr-4">{envelope.status}</td>
+                    <td className="py-2 pr-4">{(copy.envelopeStatus as Record<string, string>)[envelope.status] ?? envelope.status}</td>
                     <td className="py-2 pr-4">
-                      {envelope.recipients.map((recipient) => (
-                        <div key={recipient.id} className="text-xs">
-                          {recipient.signingOrder}. {recipient.name} · {recipient.status}
-                        </div>
-                      ))}
+                      {envelope.recipients.map((recipient) => {
+                        const open = envelope.status === "SENT" || envelope.status === "PARTIALLY_SIGNED";
+                        const waitingOn = open
+                          ? envelope.recipients.find((item) => item.status !== "SIGNED" && item.status !== "DECLINED")
+                          : undefined;
+                        return (
+                          <div key={recipient.id} className="flex flex-wrap items-center gap-x-2 text-xs">
+                            <span>
+                              {recipient.signingOrder}. {recipient.name} · {(copy.recipientStatus as Record<string, string>)[recipient.status] ?? recipient.status}
+                            </span>
+                            {waitingOn?.id === recipient.id && userEmail && recipient.email.toLowerCase() === userEmail.toLowerCase() && (
+                              // Your own turn is a click here, not a trip to your inbox.
+                              <a className="font-semibold text-[color:var(--brand)] hover:underline" href={`/sign/${recipient.token}`} target="_blank" rel="noreferrer">
+                                {copy.signNow}
+                              </a>
+                            )}
+                            {waitingOn?.id === recipient.id && (
+                              // Plenty of renters answer WeChat or WhatsApp sooner than email.
+                              <button
+                                type="button"
+                                className="text-[color:var(--brand)] hover:underline"
+                                onClick={() => void copySigningLink(recipient.token)}
+                              >
+                                {copiedToken === recipient.token ? copy.copied : copy.copySignLink}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
                     </td>
                     <td className="py-2 pr-4">{formatDate(envelope.createdAt)}</td>
                     <td className="py-2 pr-4">
                       {envelope.signedPdfUrl ? (
                         <div className="flex flex-wrap gap-2">
                           <a className="text-[color:var(--brand)] hover:underline" href={envelope.signedPdfUrl} target="_blank" rel="noreferrer">
-                            下载 signed PDF
+                            {copy.downloadSignedPdf}
                           </a>
                           <button
                             type="button"
@@ -1168,7 +1493,7 @@ export default function ContractsClient({
                             disabled={busy === `delete-envelope-${envelope.id}`}
                             onClick={() => deleteEnvelopeDocument(envelope)}
                           >
-                            {busy === `delete-envelope-${envelope.id}` ? "删除中…" : "删除"}
+                            {busy === `delete-envelope-${envelope.id}` ? copy.deleting : copy.delete}
                           </button>
                         </div>
                       ) : envelope.status === "SENT" || envelope.status === "PARTIALLY_SIGNED" ? (
@@ -1178,17 +1503,17 @@ export default function ContractsClient({
                           disabled={busy === `resend-envelope-${envelope.id}`}
                           onClick={() => resendEnvelopeInvitation(envelope)}
                         >
-                          {busy === `resend-envelope-${envelope.id}` ? "发送中…" : "重新发送签署邀请"}
+                          {busy === `resend-envelope-${envelope.id}` ? copy.sending : copy.resendInvite}
                         </button>
                       ) : (
-                        <span className="text-[var(--ink-soft)]">未完成</span>
+                        <span className="text-[var(--ink-soft)]">{copy.incomplete}</span>
                       )}
                     </td>
                   </tr>
                 ))}
                 {envelopes.length === 0 && (
                   <tr>
-                    <td className="py-8 text-center text-[var(--ink-soft)]" colSpan={5}>暂无签约记录。</td>
+                    <td className="py-8 text-center text-[var(--ink-soft)]" colSpan={5}>{copy.noEnvelopes}</td>
                   </tr>
                 )}
               </tbody>
@@ -1199,17 +1524,17 @@ export default function ContractsClient({
         <section className="card p-4">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="text-lg font-semibold">历史文档</h2>
-              <p className="text-sm text-[var(--ink-soft)]">已完成签署的合约 PDF，可下载或删除。</p>
+              <h2 className="text-lg font-semibold">{copy.historyHeading}</h2>
+              <p className="text-sm text-[var(--ink-soft)]">{copy.historyIntro}</p>
             </div>
-            <div className="text-sm text-[var(--ink-soft)]">共 {completedEnvelopes.length} 份</div>
+            <div className="text-sm text-[var(--ink-soft)]">{copy.historyCount(completedEnvelopes.length)}</div>
           </div>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
             {completedEnvelopes.map((envelope) => (
               <div key={envelope.id} className="rounded-lg border border-[var(--line)] p-3 text-sm dark:border-neutral-800">
                 <div className="font-semibold">{envelope.title}</div>
                 <div className="mt-1 text-xs text-[var(--ink-soft)]">
-                  {envelope.template?.name} · 完成于 {formatDate(envelope.completedAt || envelope.createdAt)}
+                  {envelope.template?.name} · {copy.completedOn(formatDate(envelope.completedAt || envelope.createdAt))}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1 text-xs text-[var(--ink-soft)]">
                   {envelope.recipients.map((recipient) => (
@@ -1220,7 +1545,7 @@ export default function ContractsClient({
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <a className="btn-secondary text-xs" href={envelope.signedPdfUrl || "#"} target="_blank" rel="noreferrer">
-                    下载 PDF
+                    {copy.downloadPdf}
                   </a>
                   <button
                     type="button"
@@ -1228,14 +1553,14 @@ export default function ContractsClient({
                     disabled={busy === `delete-envelope-${envelope.id}`}
                     onClick={() => deleteEnvelopeDocument(envelope)}
                   >
-                    {busy === `delete-envelope-${envelope.id}` ? "删除中…" : "删除文件"}
+                    {busy === `delete-envelope-${envelope.id}` ? copy.deleting : copy.deleteFile}
                   </button>
                 </div>
               </div>
             ))}
             {completedEnvelopes.length === 0 && (
               <div className="rounded-lg border border-dashed border-[var(--line-strong)] p-4 text-sm text-[var(--ink-soft)] dark:border-neutral-700">
-                暂无已完成签约文件。
+                {copy.noCompleted}
               </div>
             )}
           </div>
@@ -1246,10 +1571,10 @@ export default function ContractsClient({
 
   return (
     <div className={`${isEditMode ? "w-full max-w-none" : "max-w-7xl"} space-y-5 p-3 sm:p-6`}>
-      <h1 className="sr-only">{isEditMode ? "编辑合约模板" : "创建合约模板"}</h1>
+      <h1 className="sr-only">{isEditMode ? copy.editTemplateTitle : copy.createTemplateTitle}</h1>
       <div className="flex justify-end">
         <Link href="/contracts" className="btn-secondary text-center">
-          返回电子合约
+          {copy.backToContracts}
         </Link>
       </div>
 
@@ -1259,25 +1584,25 @@ export default function ContractsClient({
       <section className="card p-4">
         <div className={isEditMode ? "grid gap-4" : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]"}>
           <div>
-            <h2 className="text-lg font-semibold">{isEditMode ? "1. 当前模板" : "1. 合约模板"}</h2>
+            <h2 className="text-lg font-semibold">{isEditMode ? copy.currentTemplateHeading : copy.templateHeading}</h2>
             <p className="text-sm text-[var(--ink-soft)] dark:text-[var(--ink-soft)]">
-              {isEditMode ? "继续调整签署人和 PDF 字段。" : "支持 PDF / Word。上传后可在字段编辑器设置签署区域。"}
+              {isEditMode ? copy.editIntro : copy.createIntro}
             </p>
             {isEditMode && selectedTemplate ? (
               <div className="mt-3 grid gap-3 rounded-lg border border-[var(--line)] p-3 text-sm dark:border-neutral-800">
                 <div>
                   <div className="font-semibold">{selectedTemplate.name}</div>
                   <div className="mt-1 text-[var(--ink-soft)]">
-                    {selectedTemplate.pageCount} 页 · {fields.length} 个字段 · {templateRecipients.length} 位签署人
+                    {copy.templateSummary(selectedTemplate.pageCount, fields.length, templateRecipients.length)}
                   </div>
                   <a className="mt-3 inline-flex text-[color:var(--brand)] hover:underline" href={selectedTemplate.pdfUrl} target="_blank" rel="noreferrer">
-                    打开当前签署 PDF
+                    {copy.openCurrentPdf}
                   </a>
                 </div>
                 <div className="rounded-lg border border-dashed border-[var(--line-strong)] p-3 dark:border-neutral-700">
-                  <div className="font-medium">追加 PDF / Word 文件</div>
+                  <div className="font-medium">{copy.appendHeading}</div>
                   <p className="mt-1 text-xs text-[var(--ink-soft)]">
-                    上传后会合并到当前模板 PDF 的末尾，可继续在新增页面上添加签名框、文本框和日期框。
+                    {copy.appendHint}
                   </p>
                   <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
                     <input
@@ -1292,7 +1617,7 @@ export default function ContractsClient({
                       disabled={!appendFile || busy === "append-document"}
                       onClick={appendTemplateDocument}
                     >
-                      <BusyLabel busy={busy === "append-document"} idle="追加到模板" working="追加中…" />
+                      <BusyLabel busy={busy === "append-document"} idle={copy.appendButton} working={copy.appending} />
                     </button>
                   </div>
                 </div>
@@ -1301,11 +1626,11 @@ export default function ContractsClient({
               <>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <label className="block text-sm">
-                    <span className="font-medium">模板名称</span>
-                    <input className="input mt-1" value={uploadName} onChange={(e) => setUploadName(e.target.value)} placeholder="例如：短租入住协议" />
+                    <span className="font-medium">{copy.templateName}</span>
+                    <input className="input mt-1" value={uploadName} onChange={(e) => setUploadName(e.target.value)} placeholder={copy.templateNamePlaceholder} />
                   </label>
                   <label className="block text-sm">
-                    <span className="font-medium">PDF / Word 文件</span>
+                    <span className="font-medium">{copy.fileLabel}</span>
                     <input
                       className="input mt-1"
                       type="file"
@@ -1314,21 +1639,21 @@ export default function ContractsClient({
                     />
                   </label>
                   <label className="block text-sm sm:col-span-2">
-                    <span className="font-medium">备注</span>
-                    <input className="input mt-1" value={uploadDescription} onChange={(e) => setUploadDescription(e.target.value)} placeholder="可选" />
+                    <span className="font-medium">{copy.notes}</span>
+                    <input className="input mt-1" value={uploadDescription} onChange={(e) => setUploadDescription(e.target.value)} placeholder={copy.optional} />
                   </label>
                 </div>
                 <button type="button" className="btn-primary mt-3" disabled={busy === "upload"} onClick={createTemplate}>
-                  <BusyLabel busy={busy === "upload"} idle="上传文件并创建模板" working="上传中…" />
+                  <BusyLabel busy={busy === "upload"} idle={copy.uploadCreate} working={copy.uploading} />
                 </button>
               </>
             )}
           </div>
           {!isEditMode && <div className="rounded-lg border border-[var(--line)] p-3 dark:border-neutral-800">
-            <div className="mb-2 text-sm font-medium">已有模板</div>
+            <div className="mb-2 text-sm font-medium">{copy.existingTemplates}</div>
             <div className="max-h-52 space-y-2 overflow-auto">
               {templates.length === 0 ? (
-                <div className="text-sm text-[var(--ink-soft)]">还没有模板。</div>
+                <div className="text-sm text-[var(--ink-soft)]">{copy.noTemplates}</div>
               ) : templates.map((template) => (
                 <div
                   key={template.id}
@@ -1360,7 +1685,7 @@ export default function ContractsClient({
                   >
                     <div className="font-medium">{template.name}</div>
                     <div className="text-xs text-[var(--ink-soft)]">
-                      {template.pageCount} 页 · {template.fields.length} 个字段
+                      {copy.templatePagesFields(template.pageCount, template.fields.length)}
                     </div>
                   </button>
                   <button
@@ -1369,7 +1694,7 @@ export default function ContractsClient({
                     disabled={busy === `delete-template-${template.id}`}
                     onClick={() => deleteTemplate(template)}
                   >
-                    {busy === `delete-template-${template.id}` ? "删除中…" : "删除模板"}
+                    {busy === `delete-template-${template.id}` ? copy.deleting : copy.deleteTemplate}
                   </button>
                 </div>
               ))}
@@ -1380,36 +1705,33 @@ export default function ContractsClient({
 
       <section className="card p-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-semibold">2. 签署角色</h2>
+          <h2 className="text-lg font-semibold">{copy.rolesHeading}</h2>
           {isEditMode && recipientSaveStatus !== "idle" && (
             <span className={`text-xs ${recipientSaveStatus === "error" ? "text-[color:var(--bad-fg)]" : "text-[var(--ink-soft)] dark:text-[var(--ink-soft)]"}`}>
-              {recipientSaveStatus === "saving" ? "角色自动保存中…" : recipientSaveStatus === "saved" ? "角色已自动保存" : "角色自动保存失败"}
+              {recipientSaveStatus === "saving" ? copy.rolesSaving : recipientSaveStatus === "saved" ? copy.rolesSaved : copy.rolesSaveError}
             </span>
           )}
         </div>
         <p className="text-sm text-[var(--ink-soft)] dark:text-[var(--ink-soft)]">
-          这里定义的是<strong>角色</strong>（例如「车主」「租客」），不是具体的人——
-          字段编辑器按这个顺序分配填写责任，真实姓名和 email 在发送时再填。
-          常年不变的签署方（比如你自己）可以先填一个默认 email，发送时会自动带出来；
-          不是每次都要签的角色（比如担保人）勾上「可不签」。
+          {copy.rolesIntroBefore}<strong>{copy.rolesIntroStrong}</strong>{copy.rolesIntroAfter}
         </p>
         <div className="mt-3 space-y-2">
           {templateRecipients.map((recipient, index) => (
             <div key={index} className="grid gap-2 rounded-lg border border-[var(--line)] p-2 sm:grid-cols-[90px_1fr_1fr_auto_auto] dark:border-neutral-800">
               <div className="flex items-center text-sm font-medium text-[var(--ink-mid)] dark:text-neutral-300">
-                第 {index + 1} 位
+                {copy.nthSigner(index + 1)}
               </div>
               <input
                 className="input"
                 value={recipient.name}
                 onChange={(event) => updateTemplateRecipient(index, { name: event.target.value })}
-                placeholder="角色名称，例如 车主 / 租客"
+                placeholder={copy.rolePlaceholder}
               />
               <input
                 className="input"
                 value={recipient.email}
                 onChange={(event) => updateTemplateRecipient(index, { email: event.target.value })}
-                placeholder="默认 email（可留空）"
+                placeholder={copy.defaultEmailPlaceholder}
               />
               <label className="flex items-center gap-1.5 text-xs text-[var(--ink-mid)]">
                 <input
@@ -1417,24 +1739,24 @@ export default function ContractsClient({
                   checked={recipient.optional === true}
                   onChange={(event) => updateTemplateRecipient(index, { optional: event.target.checked })}
                 />
-                可不签
+                {copy.optionalRole}
               </label>
               <div className="flex gap-2">
                 <button type="button" className="btn-secondary px-3 text-xs" disabled={index === 0} onClick={() => moveTemplateRecipient(index, -1)}>
-                  上移
+                  {copy.moveUp}
                 </button>
                 <button type="button" className="btn-secondary px-3 text-xs" disabled={index === templateRecipients.length - 1} onClick={() => moveTemplateRecipient(index, 1)}>
-                  下移
+                  {copy.moveDown}
                 </button>
                 <button type="button" className="btn-secondary px-3 text-xs" disabled={templateRecipients.length === 1} onClick={() => deleteTemplateRecipient(index)}>
-                  删除
+                  {copy.delete}
                 </button>
               </div>
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn-secondary text-sm" onClick={addTemplateRecipient}>
-              + 添加角色
+              {copy.addRole}
             </button>
             {isEditMode && (
               <button
@@ -1443,7 +1765,7 @@ export default function ContractsClient({
                 disabled={recipientSaveStatus === "saving" || !canSaveDraftRecipients(templateRecipients)}
                 onClick={saveTemplateRecipientsNow}
               >
-                {recipientSaveStatus === "saving" ? "保存中…" : "保存角色"}
+                {recipientSaveStatus === "saving" ? copy.saving : copy.saveRoles}
               </button>
             )}
           </div>
@@ -1454,14 +1776,14 @@ export default function ContractsClient({
         <section className="card p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h2 className="text-lg font-semibold">3. Word 合约内容</h2>
+              <h2 className="text-lg font-semibold">{copy.wordHeading}</h2>
               <p className="text-sm text-[var(--ink-soft)] dark:text-[var(--ink-soft)]">
-                上传 Word 后系统会提取正文。这里修改内容并保存后，会重新生成用于签署的 PDF。
+                {copy.wordIntro}
               </p>
             </div>
             {selectedTemplate.sourceUrl && (
               <a className="btn-secondary text-sm" href={selectedTemplate.sourceUrl} target="_blank" rel="noreferrer">
-                打开原始 Word
+                {copy.openOriginalWord}
               </a>
             )}
           </div>
@@ -1469,14 +1791,14 @@ export default function ContractsClient({
             className="input mt-3 min-h-72 font-mono text-sm leading-6"
             value={editableContent}
             onChange={(event) => setEditableContent(event.target.value)}
-            placeholder="在这里编辑合约正文。保存后会重新生成 PDF。"
+            placeholder={copy.wordPlaceholder}
           />
           <div className="mt-3 flex items-center justify-between gap-3">
             <div className="text-xs text-[var(--ink-soft)]">
-              Word 转 PDF 为签署底稿；签名框、日期框、文本框仍在下方字段编辑器中添加。
+              {copy.wordNote}
             </div>
             <button type="button" className="btn-primary" disabled={busy === "editable-content"} onClick={saveEditableContent}>
-              <BusyLabel busy={busy === "editable-content"} idle="保存 Word 内容" working="生成中…" />
+              <BusyLabel busy={busy === "editable-content"} idle={copy.saveWord} working={copy.generating} />
             </button>
           </div>
         </section>
@@ -1485,32 +1807,32 @@ export default function ContractsClient({
       <section className="card p-4">
         <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{selectedTemplate?.sourceType === "WORD" ? "4" : "3"}. PDF 字段编辑器</h2>
+            <h2 className="text-lg font-semibold">{copy.fieldEditorHeading(selectedTemplate?.sourceType === "WORD" ? "4" : "3")}</h2>
             <p className="text-sm text-[var(--ink-soft)] dark:text-[var(--ink-soft)]">
-              字段按 PDF 页面的百分比坐标保存。拖动字段可修改位置；拖拽右下角可调整大小。
+              {copy.fieldEditorIntro}
             </p>
           </div>
           {selectedTemplate && (
             <a className="btn-secondary text-sm" href={selectedTemplate.pdfUrl} target="_blank" rel="noreferrer">
-              打开原始 PDF
+              {copy.openOriginalPdf}
             </a>
           )}
         </div>
         {!selectedTemplate ? (
           <div className="rounded-lg border border-dashed border-[var(--line-strong)] p-8 text-center text-[var(--ink-soft)]">
-            请先上传或选择一个模板。
+            {copy.noTemplateSelected}
           </div>
         ) : (
           <div className="grid gap-4">
             <div className="order-2 max-h-[calc(100vh-220px)] min-h-[70vh] overflow-auto rounded-lg bg-[var(--surface-muted)] p-3 dark:bg-neutral-950">
               <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-[var(--surface)] p-2 text-sm backdrop-blur dark:bg-[var(--ink)]/90">
-                <span className="font-medium text-[var(--ink-mid)] dark:text-neutral-200">PDF 缩放</span>
+                <span className="font-medium text-[var(--ink-mid)] dark:text-neutral-200">{copy.pdfZoom}</span>
                 <button
                   type="button"
                   className="btn-secondary px-3 py-1 text-xs"
                   onClick={() => setPdfZoom((value) => clampPdfZoom(value - 0.25))}
                 >
-                  缩小
+                  {copy.zoomOut}
                 </button>
                 <select
                   className="input w-28 py-1 text-sm"
@@ -1528,7 +1850,7 @@ export default function ContractsClient({
                   className="btn-secondary px-3 py-1 text-xs"
                   onClick={() => setPdfZoom((value) => clampPdfZoom(value + 0.25))}
                 >
-                  放大
+                  {copy.zoomIn}
                 </button>
               </div>
               <div className="space-y-4">
@@ -1614,7 +1936,7 @@ export default function ContractsClient({
                           }}
                         >
                           <span className="block truncate pr-3 leading-tight">
-                            {fieldDisplayLabel(field)}
+                            {fieldDisplayLabel(copy, field)}
                           </span>
                           {fieldPreviewText(field) && (
                             <span className="mt-0.5 block truncate text-[10px] font-medium leading-tight opacity-90">
@@ -1624,7 +1946,7 @@ export default function ContractsClient({
                           <span
                             className="absolute -bottom-1.5 -right-1.5 h-4 w-4 rounded-full border bg-white shadow dark:bg-neutral-950"
                             style={{ borderColor: color.border, cursor: "nwse-resize" }}
-                            title="拖拽调整大小"
+                            title={copy.resizeHandle}
                             onPointerDown={(event) => {
                               event.preventDefault();
                               event.stopPropagation();
@@ -1658,7 +1980,7 @@ export default function ContractsClient({
             <div className="order-1 space-y-3 rounded-lg border border-[var(--line)] p-3 dark:border-neutral-800">
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm dark:border-neutral-800">
-                  <span className="font-medium">添加到</span>
+                  <span className="font-medium">{copy.addTo}</span>
                   <select
                     className="input w-24 py-1 text-sm"
                     value={validFieldInsertPage}
@@ -1666,14 +1988,14 @@ export default function ContractsClient({
                   >
                     {pageSizes.map((page) => (
                       <option key={page.page} value={page.page}>
-                        第 {page.page} 页
+                        {copy.pageN(page.page)}
                       </option>
                     ))}
                   </select>
                 </label>
-                {(["SIGNATURE", "DATE", "TEXT", "CHECKBOX", "REDACTION"] as FieldType[]).map((type) => (
+                {(["SIGNATURE", "INITIALS", "DATE", "TEXT", "CHECKBOX", "RADIO", "DATE_SIGNED", "FULL_NAME", "REDACTION"] as FieldType[]).map((type) => (
                   <button key={type} type="button" className="btn-secondary text-sm" onClick={() => addField(type)}>
-                    + {FIELD_TYPE_LABELS[type]}
+                    + {copy.fieldTypes[type]}
                   </button>
                 ))}
                 <button
@@ -1682,12 +2004,12 @@ export default function ContractsClient({
                   disabled={!selectedField}
                   onClick={() => selectedField && duplicateField(selectedField.id)}
                 >
-                  复制选中字段
+                  {copy.duplicateSelected}
                 </button>
               </div>
               {templateRecipients.length > 1 && (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm dark:border-neutral-800">
-                  <span className="text-[var(--ink-mid)]">批量指定签署角色：</span>
+                  <span className="text-[var(--ink-mid)]">{copy.bulkAssign}</span>
                   <select
                     className="input w-auto py-1 text-sm"
                     value={bulkRecipientIndex}
@@ -1695,16 +2017,16 @@ export default function ContractsClient({
                   >
                     {templateRecipients.map((recipient, index) => (
                       <option key={index} value={index + 1}>
-                        {index + 1} · {recipient.name.trim() || `第 ${index + 1} 位`}
+                        {index + 1} · {recipient.name.trim() || copy.nthSigner(index + 1)}
                       </option>
                     ))}
                   </select>
                   {(
                     [
-                      ["page-left", `第 ${validFieldInsertPage} 页左半栏`],
-                      ["page-right", `第 ${validFieldInsertPage} 页右半栏`],
-                      ["page", `第 ${validFieldInsertPage} 页全部`],
-                      ["all", "所有页全部"],
+                      ["page-left", copy.scopePageLeft(validFieldInsertPage)],
+                      ["page-right", copy.scopePageRight(validFieldInsertPage)],
+                      ["page", copy.scopePageAll(validFieldInsertPage)],
+                      ["all", copy.scopeAllPages],
                     ] as const
                   ).map(([scope, label]) => (
                     <button
@@ -1719,22 +2041,22 @@ export default function ContractsClient({
                 </div>
               )}
               <div className="rounded-lg border border-[var(--line)] p-3 text-sm dark:border-neutral-800">
-                <div className="font-semibold">预存文本</div>
+                <div className="font-semibold">{copy.presetsHeading}</div>
                 <p className="mt-1 text-xs text-[var(--ink-soft)]">
-                  保存常用条款后，可在文本框/日期框字段里快速选择填入默认内容。
+                  {copy.presetsIntro}
                 </p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-[0.7fr_1fr_auto]">
                   <input
                     className="input"
                     value={presetLabel}
                     onChange={(event) => setPresetLabel(event.target.value)}
-                    placeholder="名称，例如：押金条款"
+                    placeholder={copy.presetLabelPlaceholder}
                   />
                   <input
                     className="input"
                     value={presetValue}
                     onChange={(event) => setPresetValue(event.target.value)}
-                    placeholder="预存文字内容"
+                    placeholder={copy.presetValuePlaceholder}
                   />
                   <button
                     type="button"
@@ -1742,7 +2064,7 @@ export default function ContractsClient({
                     disabled={busy === "preset"}
                     onClick={createTextPreset}
                   >
-                    <BusyLabel busy={busy === "preset"} idle="保存" working="保存中…" />
+                    <BusyLabel busy={busy === "preset"} idle={copy.save} working={copy.saving} />
                   </button>
                 </div>
                 {textPresets.length > 0 && (
@@ -1755,7 +2077,7 @@ export default function ContractsClient({
                           className="text-[color:var(--bad-fg)] disabled:opacity-50"
                           disabled={busy === `delete-preset-${preset.id}`}
                           onClick={() => deleteTextPreset(preset)}
-                          aria-label={`删除 ${preset.label}`}
+                          aria-label={copy.deletePresetAria(preset.label)}
                         >
                           ×
                         </button>
@@ -1766,10 +2088,10 @@ export default function ContractsClient({
               </div>
               <div className="rounded-lg border border-dashed border-[var(--line-strong)] p-4 text-sm text-[var(--ink-soft)] dark:border-neutral-700">
                 {fields.length === 0 ? (
-                  <span>还没有字段。先添加签名框、文本框或文字涂改。</span>
+                  <span>{copy.noFields}</span>
                 ) : (
                   <div className="space-y-2">
-                    <div>已有 {fields.length} 个字段。双击 PDF 上的字段可打开参数编辑弹窗；单击拖拽可移动位置。</div>
+                    <div>{copy.fieldsCount(fields.length)}</div>
                     <div className="flex flex-wrap gap-2">
                       {fields.map((field, index) => {
                         const color = fieldColor(field);
@@ -1784,7 +2106,7 @@ export default function ContractsClient({
                               setFieldInsertPage(field.page);
                             }}
                           >
-                            {index + 1}. {fieldDisplayLabel(field)}
+                            {index + 1}. {fieldDisplayLabel(copy, field)}
                           </button>
                         );
                       })}
@@ -1793,7 +2115,7 @@ export default function ContractsClient({
                 )}
               </div>
               <button type="button" className="btn-primary w-full" disabled={busy === "fields"} onClick={saveFields}>
-                <BusyLabel busy={busy === "fields"} idle="保存字段" working="保存中…" />
+                <BusyLabel busy={busy === "fields"} idle={copy.saveFields} working={copy.saving} />
               </button>
             </div>
           </div>
@@ -1802,6 +2124,7 @@ export default function ContractsClient({
 
       {selectedTemplate && selectedField && (
         <FieldEditModal
+          copy={copy}
           field={selectedField}
           signerOptions={signerOptions}
           templateRecipients={templateRecipients}
@@ -1818,6 +2141,7 @@ export default function ContractsClient({
 
       {pendingNavigationHref && (
         <UnsavedChangesModal
+          copy={copy}
           saving={savingBeforeLeave}
           onCancel={() => setPendingNavigationHref(null)}
           onDiscard={() => {
@@ -1839,7 +2163,7 @@ export default function ContractsClient({
 
       <div className="flex justify-end">
         <Link href="/contracts" className="btn-primary">
-          返回模板列表
+          {copy.backToTemplates}
         </Link>
       </div>
     </div>
@@ -1957,6 +2281,8 @@ function snapshotFields(fields: TemplateField[]) {
       defaultValue: field.defaultValue || null,
       fontSize: field.fontSize || null,
       sortOrder: field.sortOrder,
+      groupName: field.groupName || null,
+      optionValue: field.optionValue || null,
     })),
   );
 }
@@ -1998,11 +2324,13 @@ function isDraftEmail(value: string) {
 }
 
 function UnsavedChangesModal({
+  copy,
   saving,
   onCancel,
   onDiscard,
   onSave,
 }: {
+  copy: ContractsCopy;
   saving: boolean;
   onCancel: () => void;
   onDiscard: () => void;
@@ -2011,19 +2339,19 @@ function UnsavedChangesModal({
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4">
       <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-2xl dark:bg-neutral-950">
-        <div className="text-xl font-semibold">保存合约模板更改？</div>
+        <div className="text-xl font-semibold">{copy.unsavedTitle}</div>
         <p className="mt-2 text-sm leading-6 text-[var(--ink-mid)] dark:text-neutral-300">
-          当前模板还有未保存的字段、签署人或 Word 内容。离开前可以先保存，也可以放弃本次更改。
+          {copy.unsavedBody}
         </p>
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
           <button type="button" className="btn-secondary text-sm" disabled={saving} onClick={onCancel}>
-            取消
+            {copy.cancel}
           </button>
           <button type="button" className="btn-secondary text-sm text-[color:var(--bad-fg)]" disabled={saving} onClick={onDiscard}>
-            不保存并离开
+            {copy.discardAndLeave}
           </button>
           <button type="button" className="btn-primary text-sm" disabled={saving} onClick={onSave}>
-            {saving ? "保存中…" : "保存后离开"}
+            {saving ? copy.saving : copy.saveAndLeave}
           </button>
         </div>
       </div>
@@ -2031,28 +2359,31 @@ function UnsavedChangesModal({
   );
 }
 
-function signerLabel(recipients: DraftRecipient[], signerNumber: number) {
+function signerLabel(copy: ContractsCopy, recipients: DraftRecipient[], signerNumber: number) {
+  if (signerNumber === SENDER_ROLE) return copy.senderRole;
   const recipient = recipients[signerNumber - 1];
   const label = recipient?.name?.trim() || recipient?.email?.trim();
-  return label ? `第 ${signerNumber} 位 · ${label}` : `第 ${signerNumber} 位签署人`;
+  return label ? copy.signerWithLabel(signerNumber, label) : copy.signerN(signerNumber);
 }
 
-function fieldDisplayLabel(field: Pick<TemplateField, "label" | "type">) {
-  return field.label.trim() || FIELD_TYPE_LABELS[field.type];
+function fieldDisplayLabel(copy: ContractsCopy, field: Pick<TemplateField, "label" | "type">) {
+  return field.label.trim() || copy.fieldTypes[field.type];
 }
 
 function fieldPreviewText(field: Pick<TemplateField, "defaultValue" | "type">) {
-  if (field.type === "SIGNATURE" || field.type === "CHECKBOX" || field.type === "REDACTION") return "";
+  if (!["TEXT", "DATE"].includes(field.type)) return "";
   return field.defaultValue?.trim() || "";
 }
 
 function fieldColor(field: Pick<TemplateField, "type" | "recipientIndex">) {
   if (field.type === "REDACTION") return REDACTION_COLOR;
+  if (field.recipientIndex === SENDER_ROLE) return SENDER_COLOR;
   const index = Math.max(1, field.recipientIndex ?? 1) - 1;
   return RECIPIENT_COLORS[index % RECIPIENT_COLORS.length];
 }
 
 function FieldEditModal({
+  copy,
   field,
   signerOptions,
   templateRecipients,
@@ -2062,6 +2393,7 @@ function FieldEditModal({
   onDuplicate,
   onDelete,
 }: {
+  copy: ContractsCopy;
   field: TemplateField;
   signerOptions: number[];
   templateRecipients: DraftRecipient[];
@@ -2072,22 +2404,22 @@ function FieldEditModal({
   onDelete: () => void;
 }) {
   const color = fieldColor(field);
-  const canHaveText = field.type !== "SIGNATURE" && field.type !== "CHECKBOX" && field.type !== "REDACTION";
+  const canHaveText = field.type === "TEXT" || field.type === "DATE";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
       <div className="w-full max-w-3xl rounded-lg bg-white p-5 shadow-2xl dark:bg-neutral-950">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <div className="text-xl font-semibold">编辑字段参数</div>
+            <div className="text-xl font-semibold">{copy.fieldModalTitle}</div>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-[var(--ink-soft)]">
               <span
                 className="inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold"
                 style={{ borderColor: color.border, color: color.text, backgroundColor: color.bg }}
               >
-                {fieldDisplayLabel(field)}
+                {fieldDisplayLabel(copy, field)}
               </span>
-              <span>{FIELD_TYPE_LABELS[field.type]}</span>
-              {field.type === "REDACTION" ? "覆盖 PDF 上不需要显示的原文字" : signerLabel(templateRecipients, field.recipientIndex ?? 1)}
+              <span>{copy.fieldTypes[field.type]}</span>
+              {field.type === "REDACTION" ? copy.redactionHint : signerLabel(copy, templateRecipients, field.recipientIndex ?? 1)}
             </div>
           </div>
           <button type="button" className="text-2xl leading-none text-[var(--ink-soft)] hover:text-[var(--ink)]" onClick={onClose}>
@@ -2098,25 +2430,25 @@ function FieldEditModal({
         <div className="grid gap-4 rounded-lg border border-[var(--line)] p-4 dark:border-neutral-800">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm">
-              <span className="font-medium">标签</span>
+              <span className="font-medium">{copy.labelLabel}</span>
               <input
                 className="input mt-1"
                 value={field.label}
                 onChange={(event) => onChange({ label: event.target.value })}
-                placeholder={FIELD_TYPE_LABELS[field.type]}
+                placeholder={copy.fieldTypes[field.type]}
               />
               <span className="mt-1 block text-xs text-[var(--ink-soft)]">
-                这里会同步显示为 PDF 字段上的 tag。
+                {copy.labelHint}
               </span>
             </label>
             <label className="block text-sm">
-              <span className="font-medium">字号</span>
+              <span className="font-medium">{copy.fontSize}</span>
               <input
                 className="input mt-1"
                 type="number"
                 value={field.fontSize ?? ""}
                 onChange={(event) => onChange({ fontSize: event.target.value ? Number(event.target.value) : null })}
-                placeholder="自动"
+                placeholder={copy.fontSizeAuto}
               />
             </label>
           </div>
@@ -2124,41 +2456,71 @@ function FieldEditModal({
           <div className="grid gap-3 sm:grid-cols-2">
           {field.type !== "REDACTION" && (
             <label className="block text-sm">
-              <span className="font-medium">签署人</span>
+              <span className="font-medium">{copy.signer}</span>
               <select
                 className="input mt-1"
                 value={field.recipientIndex ?? 1}
-                onChange={(event) => onChange({ recipientIndex: Number(event.target.value) || 1 })}
+                onChange={(event) => {
+                  const next = Number(event.target.value);
+                  onChange({ recipientIndex: Number.isInteger(next) && next >= 0 ? next : 1 });
+                }}
               >
+                {SENDER_TYPES.has(field.type) && (
+                  <option value={SENDER_ROLE}>{signerLabel(copy, templateRecipients, SENDER_ROLE)}</option>
+                )}
                 {signerOptions.map((signerNumber) => (
                   <option key={signerNumber} value={signerNumber}>
-                    {signerLabel(templateRecipients, signerNumber)}
+                    {signerLabel(copy, templateRecipients, signerNumber)}
                   </option>
                 ))}
               </select>
             </label>
           )}
-          {field.type !== "REDACTION" && field.type !== "CHECKBOX" ? (
+          {AUTO_TYPES.has(field.type) ? (
+            <div className="rounded-lg border border-[var(--line)] px-3 py-3 text-sm text-[var(--ink-soft)] dark:border-neutral-800">
+              {field.type === "DATE_SIGNED" ? copy.autoDateHint : copy.autoNameHint}
+            </div>
+          ) : field.type !== "REDACTION" ? (
             <label className="flex items-center gap-2 self-end rounded-lg border border-[var(--line)] px-3 py-3 text-sm dark:border-neutral-800">
               <input type="checkbox" checked={field.required} onChange={(event) => onChange({ required: event.target.checked })} />
-              必填
+              {field.type === "CHECKBOX" ? copy.mustTick : field.type === "RADIO" ? copy.radioRequired : copy.required}
             </label>
-          ) : field.type === "CHECKBOX" ? (
-            <div className="rounded-lg border border-[var(--line)] px-3 py-3 text-sm text-[var(--ink-soft)] dark:border-neutral-800">
-              勾选框为 Optional，租客可不勾选也能提交。
-            </div>
           ) : (
             <div className="rounded-lg border border-[var(--line)] px-3 py-3 text-sm text-[var(--ink-soft)] dark:border-neutral-800">
-              涂改字段只会覆盖 PDF 原文字，不会出现在租客填写表单里。
+              {copy.redactionNote}
             </div>
           )}
           </div>
         </div>
 
+        {field.type === "RADIO" && (
+          <div className="mt-4 grid gap-3 rounded-lg border border-[var(--line)] p-4 sm:grid-cols-2 dark:border-neutral-800">
+            <label className="block text-sm">
+              <span className="font-medium">{copy.group}</span>
+              <input
+                className="input mt-1"
+                value={field.groupName ?? ""}
+                onChange={(event) => onChange({ groupName: event.target.value || null })}
+                placeholder={copy.groupPlaceholder}
+              />
+              <span className="mt-1 block text-xs text-[var(--ink-soft)]">{copy.groupHint}</span>
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium">{copy.optionMeans}</span>
+              <input
+                className="input mt-1"
+                value={field.optionValue ?? ""}
+                onChange={(event) => onChange({ optionValue: event.target.value || null })}
+                placeholder={copy.optionPlaceholder}
+              />
+            </label>
+          </div>
+        )}
+
         {canHaveText && (
           <div className="mt-4 grid gap-3 rounded-lg border border-[var(--line)] p-4 dark:border-neutral-800">
             <label className="block text-sm sm:col-span-2">
-              <span className="font-medium">选择预存文本</span>
+              <span className="font-medium">{copy.pickPreset}</span>
               <select
                 className="input mt-1"
                 value=""
@@ -2167,7 +2529,7 @@ function FieldEditModal({
                   if (preset) onChange({ defaultValue: preset.value });
                 }}
               >
-                <option value="">选择后填入默认内容</option>
+                <option value="">{copy.pickPresetPlaceholder}</option>
                 {textPresets.map((preset) => (
                   <option key={preset.id} value={preset.id}>
                     {preset.label}
@@ -2176,22 +2538,22 @@ function FieldEditModal({
               </select>
             </label>
             <label className="block text-sm sm:col-span-2">
-              <span className="font-medium">默认内容</span>
+              <span className="font-medium">{copy.defaultContent}</span>
               <textarea
                 className="input mt-1 min-h-24 resize-y leading-6"
                 value={field.defaultValue ?? ""}
                 onChange={(event) => onChange({ defaultValue: event.target.value || null })}
-                placeholder="可选自动写入；填写后会直接显示在 PDF/Word 预览的对应字段里。"
+                placeholder={copy.defaultContentPlaceholder}
                 rows={3}
               />
             </label>
             <label className="block text-sm sm:col-span-2">
-              <span className="font-medium">提示文字</span>
+              <span className="font-medium">{copy.hintText}</span>
               <input
                 className="input mt-1"
                 value={field.placeholder ?? ""}
                 onChange={(event) => onChange({ placeholder: event.target.value || null })}
-                placeholder="租客填写时看到"
+                placeholder={copy.hintPlaceholder}
               />
             </label>
           </div>
@@ -2200,13 +2562,13 @@ function FieldEditModal({
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn-secondary text-sm" onClick={onDuplicate}>
-              复制字段
+              {copy.duplicateField}
             </button>
             <button type="button" className="btn-secondary text-sm text-[color:var(--bad-fg)]" onClick={onDelete}>
-              删除字段
+              {copy.deleteField}
             </button>
             <button type="button" className="btn-primary text-sm" onClick={onClose}>
-              完成
+              {copy.done}
             </button>
           </div>
         </div>
@@ -2231,7 +2593,7 @@ function clampPdfZoom(value: number) {
 }
 
 function fieldMinSize(type: FieldType) {
-  if (type === "CHECKBOX") {
+  if (type === "CHECKBOX" || type === "RADIO") {
     return { width: 0.025, height: 0.025 };
   }
   if (type === "SIGNATURE") {

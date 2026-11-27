@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.93.0 - 2026-11-27
+
+### Contracts: a signing page that works on a phone, blanks filled on the contract, decline and reminders
+
+Second of three batches bringing HostHub's e-signature updates into TATO.
+
+**Signing page** (`/sign/[token]`, rebuilt from HostHub's):
+- Signatures and initials are drawn in a full-width sheet -- a box on the page is a few millimetres tall on a phone -- and on a phone text boxes open there too. "Next" walks through what is still required, one sheet after another; the bar counts what is left.
+- A drawn signature (or initials) can be put into every other empty box of its kind in one tap.
+- New field types: initials, date signed and full name (filled in by the server when the signer submits, so the date cannot be backdated from the browser), and single-choice options (one per group).
+- What the sender filled in, and what earlier signers gave, is shown where it will print, not editable -- a renter sees the terms they sign.
+- A signer can decline, with an optional reason: the contract is voided and the workspace's admins are emailed.
+- The last signer's submit gives up after two minutes with a message that the signature may already be saved, and says so when the document is still being prepared.
+- The signed PDF ends with a Certificate of Completion: each signer's email, role, when they opened and signed, their IP, and a SHA-256 of the signed pages.
+- The shared signature pad (also on the booking page) no longer saves a tap as a signature, encodes once per stroke instead of on every move, and keeps the drawing's proportions.
+
+**Sending** (contracts page):
+- Fields can belong to the sender ("发件人 · 发送时填写"). Their blanks are filled on the contract itself in the send form, with the other parties' boxes shown where they sign, and can be copied from an earlier contract of the same template.
+- Every problem with the form is reported at once, with the empty blanks outlined; the title defaults to template + renter.
+- Copies (CC), a deadline and a reminder interval can be set. The contract list shows statuses in words, a "复制签署链接" button for whoever it is waiting on (for WeChat/WhatsApp), and "现在签" when it is waiting on you.
+- A new template starts with two roles, 车主 (your email) and 租客.
+- The field editor offers the new types, a sender role for text/date/checkbox/choice fields, choice groups, and required checkboxes.
+- The contracts pages read in English, 简体 and 繁體 (`lib/i18n/messages/contracts.ts`).
+
+**Reminders and expiry** run with the direct-booking scan every 15 minutes (`runContractReminderScan`): a contract past its deadline becomes 已过期 (the status existed but nothing set it), and whoever a contract waits on is reminded every N days. Each reminder is claimed before it is sent, so overlapping runs cannot double it.
+
+**Emails** are rebuilt on HostHub's table layout (Gmail, Outlook and dark mode), still English first and Chinese below since TATO keeps no language for a renter, under the operator's brand: invitation, reminder, completion, and the new decline notice.
+
+No schema change; the columns came with v1.92.0.
+
 ## v1.92.0 - 2026-11-27
 
 ### Contracts: a signature can no longer be stranded, and a sent contract keeps its own document

@@ -73,17 +73,40 @@ export async function getPdfPageSizesFromUrl(
   });
 }
 
+export type ContractCertificate = {
+  title: string;
+  envelopeId: string;
+  /** Whose service the signing ran through: the operator's brand. */
+  brandName: string;
+  signers: Array<{
+    name: string;
+    email: string;
+    role: string | null;
+    viewedAt: Date | null;
+    signedAt: Date | null;
+    ip: string | null;
+  }>;
+  sentAt: Date | null;
+  completedAt: Date;
+  /** sha256 of the signed pages, before this certificate was added. */
+  documentSha256?: string;
+  choices?: string[];
+};
+
 export async function renderSignedContractPdf({
   templatePdfUrl,
   fields,
   values,
   timeZone = BOOKING_TIME_ZONE,
+  certificate,
 }: {
   templatePdfUrl: string;
   fields: ContractPdfField[];
   values: ContractPdfFieldValue[];
   /** The fleet's timezone, for a signer's date nobody filled in. */
   timeZone?: string;
+  /** When given, a certificate of completion is appended as the last page. */
+  certificate?: ContractCertificate;
 }) {
   const bytes = await fetchPdfBytes(templatePdfUrl);
   // A document that arrived with an owner password set is still the
@@ -105,6 +128,8 @@ export async function renderSignedContractPdf({
   const cjk = needsCjkFont(
     ...values.map((value) => value.value),
     ...fields.map((field) => field.defaultValue),
+    // The certificate's heading is bilingual, and titles and names often are.
+    ...(certificate ? ["签", certificate.title, ...certificate.signers.map((s) => s.name)] : []),
   )
     ? await loadCjkFont(pdf)
     : latin;
@@ -146,6 +171,16 @@ export async function renderSignedContractPdf({
       // of the contract (a return date), and today is not its value.
       (field.type === "DATE" && field.recipientIndex !== 0 ? isoDateIn(new Date(), timeZone) : "");
     if (text) drawText(page, text, box, regular, field.fontSize ?? 10);
+  }
+
+  if (certificate) {
+    const signedPages = Buffer.from(await pdf.save());
+    appendCertificatePage(
+      pdf,
+      { ...certificate, documentSha256: createHash("sha256").update(signedPages).digest("hex") },
+      regular,
+      timeZone,
+    );
   }
 
   const output = Buffer.from(await pdf.save());
@@ -247,6 +282,63 @@ function fieldBox(page: PDFPage, field: ContractPdfField) {
   const height = Math.max(8, clamp(field.height, 0.01, 1) * size.height);
   const y = size.height - clamp(field.y, 0, 1) * size.height - height;
   return { x, y, width, height };
+}
+
+/**
+ * The last page: who signed, when, from where, and a hash of the pages above
+ * -- what DocuSign calls a certificate of completion, and what a dispute asks
+ * for when someone says "that is not my signature".
+ */
+function appendCertificatePage(
+  pdf: PDFDocument,
+  cert: ContractCertificate,
+  fonts: PdfFontPair,
+  timeZone: string,
+) {
+  let page = pdf.addPage([612, 792]);
+  const ink = rgb(0.07, 0.07, 0.09);
+  const muted = rgb(0.4, 0.4, 0.45);
+  let y = 740;
+  const write = (text: string, size: number, color = ink, x = 54) => {
+    for (const line of layoutLines(text, fonts, size, 504)) {
+      // A long signer list continues on another page instead of running
+      // off the bottom of this one.
+      if (y < 54) {
+        page = pdf.addPage([612, 792]);
+        y = 740;
+      }
+      drawSegments(page, line, x, y, size, color);
+      y -= size + 5;
+    }
+  };
+  const when = (d: Date | null) =>
+    d
+      ? `${isoDateIn(d, timeZone)} ${d.toLocaleTimeString("en-CA", { timeZone, hour12: false })}`
+      : "-";
+  write("Certificate of Completion / 签署完成证书", 16);
+  y -= 6;
+  write(cert.title, 12);
+  write(`Envelope ID: ${cert.envelopeId}`, 9, muted);
+  write(`Sent: ${when(cert.sentAt)}    Completed: ${when(cert.completedAt)}  (${timeZone})`, 9, muted);
+  if (cert.choices?.length) write(`Options: ${cert.choices.join(" · ")}`, 9, muted);
+  y -= 10;
+  for (const [index, signer] of cert.signers.entries()) {
+    write(`${index + 1}. ${signer.name}${signer.role ? ` (${signer.role})` : ""} <${signer.email}>`, 11);
+    write(
+      `Viewed: ${when(signer.viewedAt)}    Signed: ${when(signer.signedAt)}    IP: ${signer.ip ?? "-"}`,
+      9,
+      muted,
+      70,
+    );
+    y -= 6;
+  }
+  y -= 8;
+  write(`SHA-256 of the signed pages: ${cert.documentSha256 ?? "-"}`, 8, muted);
+  write(
+    `Signed electronically through ${cert.brandName}. Each signer opened a link sent to their own email address and agreed to sign electronically.`,
+    8,
+    muted,
+  );
 }
 
 /** YYYY-MM-DD for `value` as the calendar reads it in `timeZone`. */

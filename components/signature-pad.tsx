@@ -22,6 +22,9 @@ export function SignaturePad({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
+  // Whether this stroke put ink down: a tap draws nothing, and saving the
+  // empty canvas would count as a signature.
+  const inked = useRef(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -53,6 +56,7 @@ export function SignaturePad({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     drawing.current = true;
+    inked.current = false;
     canvas.setPointerCapture(event.pointerId);
     const point = pointerPosition(event);
     ctx.beginPath();
@@ -70,10 +74,13 @@ export function SignaturePad({
     ctx.lineCap = "round";
     ctx.strokeStyle = "#111827";
     ctx.stroke();
-    onChange(canvas.toDataURL("image/png"));
+    inked.current = true;
   }
 
   function end(event: PointerEvent<HTMLCanvasElement>) {
+    // Encoded once per stroke: turning the whole canvas into a PNG on every
+    // pointer move made drawing stutter on phones.
+    if (drawing.current && inked.current) onChange(event.currentTarget.toDataURL("image/png"));
     drawing.current = false;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
@@ -97,7 +104,9 @@ export function SignaturePad({
         className={
           compact
             ? "h-full w-full touch-none rounded border border-[var(--line-strong)] bg-white disabled:opacity-70"
-            : "h-32 w-full touch-none rounded-lg border border-[var(--line-strong)] bg-white"
+            : // The canvas's own shape, so the saved image is the signature
+              // as drawn, not stretched.
+              "aspect-[26/9] w-full touch-none rounded-lg border border-[var(--line-strong)] bg-white"
         }
         onPointerDown={start}
         onPointerMove={move}

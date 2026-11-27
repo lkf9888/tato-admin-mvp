@@ -26,6 +26,7 @@ export async function GET(request: Request) {
   const canWriteOrders = agent.scopes.includes("orders:write");
   const canWriteMessages = agent.scopes.includes("messages:write");
   const canWriteTemplates = agent.scopes.includes("templates:write");
+  const canSendContracts = agent.scopes.includes("contracts:send");
   // Listed only to a token that can call them: a read-only agent shown
   // write endpoints would try them, get 401, and conclude the token is
   // broken.
@@ -127,14 +128,37 @@ export async function GET(request: Request) {
           q: "the guest's message, to order entries by relevance",
         },
       },
+      {
+        path: "/api/agent/contract-templates",
+        method: "GET",
+        summary:
+          "E-signature contract templates: each one's signing roles (roleIndex, name, presetEmail -- a fixed party such as the operator, filled in when a send leaves it out -- optional), the choices a send makes (key, options, defaultOption) and senderFields, the fields the sender fills in before it goes out (setByChoice: filled by a choice, not by hand). All active templates in one list.",
+      },
+      {
+        path: "/api/agent/contracts",
+        method: "GET",
+        summary:
+          "Contracts, newest first, with each signer's progress (viewedAt, signedAt, declinedAt). signedPdfUrl is the admin download, which opens only in a signed-in TATO browser session, not with this token. Signing links are never returned.",
+        query: {
+          status: "SENT | PARTIALLY_SIGNED | COMPLETED | VOIDED | EXPIRED",
+          orderId: "contracts attached to one trip",
+          limit: "default 50, max 100. No paging past that: filter instead (nextCursor is always null)",
+        },
+      },
+      {
+        path: "/api/agent/contracts/{id}",
+        method: "GET",
+        summary: "One contract, same shape as the list.",
+      },
     ],
     ...(writeEndpoints.length > 0 ? { writeEndpoints } : {}),
     notes: [
-      canWriteOrders || canWriteMessages || canWriteTemplates
+      canWriteOrders || canWriteMessages || canWriteTemplates || canSendContracts
         ? `This token can ${[
             canWriteOrders ? "import Turo trips (orders:write)" : null,
             canWriteMessages ? "record Turo conversation messages, host replies included (messages:write)" : null,
             canWriteTemplates ? "edit the AI message library -- add, replace and delete entries (templates:write)" : null,
+            canSendContracts ? "send e-signature contracts from a template, which emails the first signer at once (contracts:send)" : null,
           ]
             .filter(Boolean)
             .join(", ")}. It cannot change a price, a commission rule or a ledger line directly${
@@ -327,6 +351,39 @@ const WRITE_ENDPOINTS: Array<{ scope: AgentScope } & Record<string, unknown>> = 
     body: { id: "string, required" },
     returns: "{ ok: true }",
     errors: '404 { error: "NOT_FOUND" }',
+  },
+  {
+    scope: "contracts:send",
+    path: "/api/agent/contracts/preview",
+    method: "POST",
+    summary:
+      "Every check a send makes -- template, roles, choices, sender fields, trip -- with nothing written and nothing emailed. Returns who would receive it and what the sender's fields would say. Call it first and show the result to a person.",
+    body: "same as POST /api/agent/contracts",
+    returns: "{ template, title, recipients: [{ roleIndex, role, name, email }], choices, pageCount, senderValues }",
+  },
+  {
+    scope: "contracts:send",
+    path: "/api/agent/contracts",
+    method: "POST",
+    summary:
+      "Send a contract from a template, by the contracts page's own code: the document is frozen as it is now and the first signer is emailed at once, the rest in signing order as each signs. It cannot be taken back -- only voided on the contracts page -- and it is recorded in the activity log under this token's name.",
+    body: {
+      templateId: "required, from GET /api/agent/contract-templates",
+      title: "required. The contract's name, shown to signers",
+      message: "optional. Note in the signing email",
+      orderId: "optional. The trip it belongs to",
+      recipients:
+        "[{ roleIndex, name, email, skip? }] -- one per template role, roleIndex from the template. A role with a presetEmail may be left out; skip: true only for an optional role",
+      choices: "optional { choiceKey: optionKey }. A choice left out takes its defaultOption",
+      senderValues: "optional [{ fieldId, value } | { fieldId, checked }] for the template's senderFields",
+      ccEmails: "optional string[]. Get a copy of the signed PDF",
+      expiresInDays: "optional 1-365",
+      reminderEveryDays: "optional 1-30. Chase unsigned signers by email",
+    },
+    returns:
+      "201 { contract, emailFailures: [{ email, error }] }. A non-empty emailFailures means the contract exists but the first signer was not reached: tell a person rather than sending again.",
+    errors:
+      "400 VALIDATION_ERROR (body shape) or { error, reason?, role?, fieldId? } from the send's own checks; 404 when the template or trip is not this workspace's",
   },
 ];
 

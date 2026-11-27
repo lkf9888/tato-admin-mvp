@@ -32,7 +32,11 @@ import { prisma } from "@/lib/prisma";
 // `templates:write` edits the AI message library -- what TATO's own AI
 // and every agent reading the library say to guests -- so it is never
 // part of a preset: a token gets it only when someone ticks it.
-export const AGENT_SCOPES = ["read", "messages:write", "orders:write", "templates:write"] as const;
+//
+// `contracts:send` sends an e-signature contract: the first signer is
+// emailed at once and the send cannot be taken back, only voided on the
+// contracts page. Its own tick for the same reason (v1.94.0).
+export const AGENT_SCOPES = ["read", "messages:write", "orders:write", "templates:write", "contracts:send"] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 
 function hashToken(token: string) {

@@ -63,6 +63,9 @@ export function AgentSetupPanel({
   // Its own tick, off by default and never part of a preset: editing
   // the library changes what the AI says to guests.
   const [allowTemplates, setAllowTemplates] = useState(false);
+  // Same: a sent contract emails its first signer at once and cannot be
+  // recalled, so sending is never part of a preset either.
+  const [allowContracts, setAllowContracts] = useState(false);
 
   /** Read-only by default; `write` adds `orders:write` for an agent
    *  that imports trips. Two separate tokens rather than one upgraded
@@ -76,10 +79,11 @@ export function AgentSetupPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: `${write ? "读写 API" : "只读 API"}${allowTemplates ? " · 可改消息库" : ""}`,
+          name: `${write ? "读写 API" : "只读 API"}${allowTemplates ? " · 可改消息库" : ""}${allowContracts ? " · 可发合同" : ""}`,
           scopes: [
             ...(write ? ["read", "orders:write", "messages:write"] : ["read"]),
             ...(allowTemplates ? ["templates:write"] : []),
+            ...(allowContracts ? ["contracts:send"] : []),
           ],
         }),
       });
@@ -164,6 +168,20 @@ export function AgentSetupPanel({
               <span className="block text-[12.5px] font-bold text-[var(--ink)]">允许修改 AI 消息模板</span>
               <span className="block text-[11.5px] leading-4 text-[var(--ink-soft)]">
                 新增、修改、删除消息库条目；每次修改记在操作记录里。改了库，AI 回客人的内容就跟着变，所以单独勾选。
+              </span>
+            </span>
+          </label>
+          <label className="mt-2 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--line)] p-2.5">
+            <input
+              type="checkbox"
+              checked={allowContracts}
+              onChange={(event) => setAllowContracts(event.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]"
+            />
+            <span className="min-w-0">
+              <span className="block text-[12.5px] font-bold text-[var(--ink)]">允许发送电子合同</span>
+              <span className="block text-[11.5px] leading-4 text-[var(--ink-soft)]">
+                用合同模板发出合同，第一位签署人立刻收到邮件，发出后收不回，只能在合同页作废。查看合同不需要勾这一项。
               </span>
             </span>
           </label>

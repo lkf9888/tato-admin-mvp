@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.94.1 - 2026-11-27
+
+### Agents can read contracts and, with their own permission, send one
+
+The agent API half of v1.94.0's contracts batch: routes over `lib/contract-agent.ts`.
+
+- **Read** (any token): `GET /api/agent/contract-templates` (roles, send-time choices, the sender's fields), `GET /api/agent/contracts` (`?status=&orderId=&limit=`, newest first, up to 100) and `GET /api/agent/contracts/{id}`, with each signer's progress. Signing links never come out; `signedPdfUrl` is the admin download, which opens only in a signed-in browser.
+- **Send** (new scope `contracts:send`): `POST /api/agent/contracts/preview` runs every check the send makes and writes nothing; `POST /api/agent/contracts` sends by the contracts page's own code and is recorded in the activity log under the token's name.
+- **Why its own scope:** a sent contract emails its first signer at once and cannot be recalled, only voided. So, like editing the AI message library, it is a separate tick when issuing a token ("允许发送电子合同") and never part of a preset. The API catalogue lists the send endpoints only to tokens that hold it.
+- The send body is shape-checked with the send code's own limits (a sender field up to 5,000 characters, at most 10 copy addresses), so the API never refuses a send the page would make. More than 10 copy addresses is refused rather than silently cut.
+- The help guide's API token section explains both ticks.
+
 ## v1.94.0 - 2026-11-27
 
 ### Contracts: pages can be moved and deleted, fields lassoed and detected, one template sent in versions, DocuSign templates imported

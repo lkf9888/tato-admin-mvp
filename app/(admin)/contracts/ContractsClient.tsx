@@ -6,6 +6,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import { parseChoices, resolveChoices, type TemplateChoice } from "@/lib/contract-choices";
+import { suggestFieldsForPage } from "@/lib/contract-field-detect";
+import { fieldsInMarquee, normalizeMarquee, pastePlacement } from "@/lib/contract-field-select";
 import { getMessages, type Locale, type Messages } from "@/lib/i18n";
 
 import SenderDocumentFill, { type FillField, type FillValue } from "./SenderDocumentFill";
@@ -30,6 +33,14 @@ const SENDER_TYPES = new Set<FieldType>(["TEXT", "DATE", "CHECKBOX", "RADIO"]);
 const TICKABLE_TYPES = new Set<FieldType>(["CHECKBOX", "RADIO"]);
 /** Filled in by the server at signing: nobody types them. */
 const AUTO_TYPES = new Set<FieldType>(["DATE_SIGNED", "FULL_NAME"]);
+/** The palette, in the order a contract is usually laid out. */
+const PALETTE_TYPES: FieldType[] = ["SIGNATURE", "INITIALS", "DATE", "TEXT", "CHECKBOX", "RADIO", "DATE_SIGNED", "FULL_NAME", "REDACTION"];
+/** Same rule as lib/contract-choices.ts: keys are what sent contracts record. */
+const CHOICE_KEY_RE = /^[a-z0-9_-]{1,40}$/i;
+/** A notice carried from /contracts/templates/new to the editor it opens. */
+const FLASH_KEY = "tato.contracts.flash";
+/** What pdfjs's getTextContent returns for a run of text. */
+type TextItemLike = { str: string; transform: number[]; width: number; height: number };
 
 type TemplateField = {
   id: string;
@@ -69,6 +80,8 @@ type Template = {
   editableContent?: string | null;
   pageCount: number;
   pageSizes: unknown;
+  /** Send-time choices (lib/contract-choices.ts), as stored. */
+  choices?: unknown;
   active: boolean;
   fields: TemplateField[];
   recipients: TemplateRecipient[];
@@ -125,6 +138,15 @@ type PageSize = { page: number; width: number; height: number };
 type DraftRecipient = { name: string; email: string; optional?: boolean };
 /** A person filling a role in the send form; `include` is false for an optional role left out. */
 type SendRecipient = { name: string; email: string; include: boolean };
+/** A send-time choice as edited; empty keys are made up on save. */
+type ChoiceDraft = {
+  key: string;
+  label: string;
+  /** Index into `options` of the preselected one. */
+  defaultIndex: number;
+  options: ChoiceOptionDraft[];
+};
+type ChoiceOptionDraft = { key: string; label: string; pages: number[]; check: string[]; fields: string[] };
 type ContractMode = "manage" | "create" | "edit";
 type TextPreset = {
   id: string;
@@ -279,6 +301,41 @@ export default function ContractsClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [pdfZoom, setPdfZoom] = useState(1);
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
+  /**
+   * The lasso's selection. `selectedFieldId` stays separate: it opens the
+   * field settings dialog, and drawing a lasso should not pop one up.
+   */
+  const [selectedFieldIds, setSelectedFieldIds] = useState<string[]>([]);
+  /** Fields copied with ⌘C or the copy button, waiting for a paste. */
+  const [fieldClipboard, setFieldClipboard] = useState<TemplateField[]>([]);
+  /** Page being dragged by its header, and the header it is over. */
+  const [dragPage, setDragPage] = useState<number | null>(null);
+  const [dropPage, setDropPage] = useState<number | null>(null);
+  /** The page a move or delete is working on, so only its header says so. */
+  const [busyPage, setBusyPage] = useState<number | null>(null);
+  /**
+   * A lasso in progress: its page, that page's rectangle on screen (captured
+   * once, so a scroll mid-drag does not make it creep), and the corners as
+   * page fractions.
+   */
+  const [marquee, setMarquee] = useState<{
+    page: number;
+    rect: DOMRect;
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
+  /** When set, the next click on bare page drops a field of this type there. */
+  const [armedFieldType, setArmedFieldType] = useState<FieldType | null>(null);
+  const [detecting, setDetecting] = useState(false);
+  const [templateChoices, setTemplateChoices] = useState<ChoiceDraft[]>(() => choiceDraftsOf(initialTemplates[0]));
+  const [savedChoicesSnapshot, setSavedChoicesSnapshot] = useState(() =>
+    snapshotChoices(choiceDraftsOf(initialTemplates[0])),
+  );
+  const [docusignFiles, setDocusignFiles] = useState<File[]>([]);
+  const [docusignName, setDocusignName] = useState("");
+  const [docusignStep, setDocusignStep] = useState(0);
   const [measuredPageSizes, setMeasuredPageSizes] = useState<Record<number, PageSize>>({});
   const localFieldCounterRef = useRef(0);
   const [fieldInteraction, setFieldInteraction] = useState<{
@@ -293,6 +350,12 @@ export default function ContractsClient({
     minWidth: number;
     minHeight: number;
     rect: DOMRect;
+    /**
+     * The rest of the selection travelling with this box, as it was at
+     * pointerdown. Read from here, not from `fields`, which the drag rewrites
+     * on every move -- measuring from there would let the group drift apart.
+     */
+    group?: Array<{ id: string; x: number; y: number; width: number; height: number }>;
   } | null>(null);
 
   const [sendTemplateId, setSendTemplateId] = useState("");
@@ -303,6 +366,8 @@ export default function ContractsClient({
     { name: "", email: "", include: true },
   ]);
   const [bulkRecipientIndex, setBulkRecipientIndex] = useState(1);
+  /** Option key per choice key, for the template being sent. */
+  const [sendChoices, setSendChoices] = useState<Record<string, string>>({});
   /** What the sender typed or ticked for the template's sender fields. */
   const [senderInputs, setSenderInputs] = useState<Record<string, FillValue>>({});
   /** Required blanks found empty on the last send attempt, outlined on the page. */
@@ -387,11 +452,34 @@ export default function ContractsClient({
   );
   const fieldsDirty = fieldSnapshot !== savedFieldsSnapshot;
   const recipientsDirty = recipientSnapshot !== savedRecipientsSnapshot;
+  const choicesDirty = snapshotChoices(templateChoices) !== savedChoicesSnapshot;
   const editableDirty =
     selectedTemplate?.sourceType === "WORD" &&
     editableContent !== savedEditableSnapshot;
   const hasUnsavedTemplateChanges =
-    mode !== "manage" && Boolean(selectedTemplate) && (fieldsDirty || recipientsDirty || editableDirty);
+    mode !== "manage" && Boolean(selectedTemplate) && (fieldsDirty || recipientsDirty || choicesDirty || editableDirty);
+  /** Pages can be reordered when there are two and nothing else is running. */
+  const reorderable = pageSizes.length > 1 && busy === null;
+  // A choice names fields by id, so only fields the server has given an id
+  // can be picked; new ones need a save first.
+  // Only the sender's boxes: a choice ticks what the sender would have
+  // ticked, and the send applies it to sender fields alone.
+  const checkableFields = useMemo(
+    () =>
+      fields.filter(
+        (field) =>
+          TICKABLE_TYPES.has(field.type) && field.recipientIndex === SENDER_ROLE && !field.id.startsWith("local-"),
+      ),
+    [fields],
+  );
+  /** Fields a signer fills that one option can own (initials beside a clause...). */
+  const optionOwnableFields = useMemo(
+    () => fields.filter((field) => field.recipientIndex !== SENDER_ROLE && field.type !== "REDACTION" && !field.id.startsWith("local-")),
+    [fields],
+  );
+  const unsavedPickableCount = fields.filter(
+    (field) => field.id.startsWith("local-") && field.type !== "REDACTION" && (TICKABLE_TYPES.has(field.type) || field.recipientIndex !== SENDER_ROLE),
+  ).length;
   const completedEnvelopes = useMemo(
     () => envelopes.filter((envelope) => envelope.status === "COMPLETED" && envelope.signedPdfUrl),
     [envelopes],
@@ -407,6 +495,19 @@ export default function ContractsClient({
   useEffect(() => {
     setMeasuredPageSizes({});
   }, [selectedTemplate?.id, selectedTemplate?.pdfUrl]);
+
+  // A template just imported on /new arrives here with what happened to it.
+  useEffect(() => {
+    try {
+      const flash = window.sessionStorage.getItem(FLASH_KEY);
+      if (flash) {
+        window.sessionStorage.removeItem(FLASH_KEY);
+        setNotice(flash);
+      }
+    } catch {
+      /* storage blocked: the editor opens without the summary */
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -457,6 +558,32 @@ export default function ContractsClient({
     function onPointerMove(event: PointerEvent) {
       const dx = (event.clientX - activeInteraction.startX) / activeInteraction.rect.width;
       const dy = (event.clientY - activeInteraction.startY) / activeInteraction.rect.height;
+      const group = activeInteraction.group;
+      if (group && activeInteraction.mode === "move") {
+        // Every box shifts by the same delta from where it started, so the
+        // block arrives in the shape it left in.
+        // The delta is limited once for the whole block, by whichever box
+        // reaches an edge first, so no box stops while the others go on.
+        const byId = new Map(group.map((item) => [item.id, item]));
+        const gx = clamp(
+          dx,
+          Math.max(...group.map((item) => -item.x)),
+          Math.min(...group.map((item) => 1 - item.width - item.x)),
+        );
+        const gy = clamp(
+          dy,
+          Math.max(...group.map((item) => -item.y)),
+          Math.min(...group.map((item) => 1 - item.height - item.y)),
+        );
+        setFields((prev) =>
+          prev.map((field) => {
+            const start = byId.get(field.id);
+            if (!start) return field;
+            return { ...field, x: start.x + gx, y: start.y + gy };
+          }),
+        );
+        return;
+      }
       setFields((prev) =>
         prev.map((field) =>
           field.id === activeInteraction.id
@@ -494,6 +621,90 @@ export default function ContractsClient({
     };
   }, [fieldInteraction]);
 
+  // Wrapped because the key handler below depends on them; plain functions
+  // would rebuild its subscription on every render.
+  const copySelection = useCallback(() => {
+    const picked = fields.filter((field) => selectedFieldIds.includes(field.id));
+    if (!picked.length) return;
+    setFieldClipboard(picked);
+    setNotice(copy.copiedFields(picked.length));
+  }, [fields, selectedFieldIds, copy]);
+
+  const pasteClipboard = useCallback(() => {
+    if (!fieldClipboard.length) return;
+    const targetPage = validFieldInsertPage;
+    // Onto the page it came from needs a nudge to be seen at all; onto another
+    // page keeps the exact layout -- the reason to copy a block of boxes.
+    const samePage = fieldClipboard.every((field) => field.page === targetPage);
+    const placed = pastePlacement(fieldClipboard, samePage);
+    const copies = fieldClipboard.map((field, index) => {
+      localFieldCounterRef.current += 1;
+      return {
+        ...field,
+        id: `local-${localFieldCounterRef.current}`,
+        page: targetPage,
+        ...placed[index],
+      };
+    });
+    setFields((prev) => [
+      ...prev,
+      ...copies.map((field, index) => ({ ...field, sortOrder: prev.length + index })),
+    ]);
+    // The copies are selected: the next thing anyone does is move them.
+    setSelectedFieldIds(copies.map((field) => field.id));
+    setNotice(copy.pastedFields(copies.length, targetPage));
+  }, [fieldClipboard, validFieldInsertPage, copy]);
+
+  const deleteSelection = useCallback(() => {
+    if (!selectedFieldIds.length) return;
+    const doomed = new Set(selectedFieldIds);
+    setFields((prev) => prev.filter((field) => !doomed.has(field.id)));
+    setSelectedFieldIds([]);
+    setNotice(copy.deletedFields(doomed.size));
+  }, [selectedFieldIds, copy]);
+
+  /**
+   * ⌘C / ⌘V / Delete for the selection, Esc to put an armed type down. On the
+   * window: the boxes are not focusable, so after a lasso nothing holds focus
+   * for a key to travel up from. Anything that could be typing is left alone.
+   */
+  useEffect(() => {
+    if (mode === "manage" || !selectedTemplate) return;
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      // The field settings dialog is open over the page and has its own keys.
+      if (selectedField) return;
+      const accel = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (event.key === "Escape" && armedFieldType) {
+        setArmedFieldType(null);
+      } else if (accel && key === "c" && selectedFieldIds.length) {
+        event.preventDefault();
+        copySelection();
+      } else if (accel && key === "v" && fieldClipboard.length) {
+        event.preventDefault();
+        pasteClipboard();
+      } else if ((event.key === "Delete" || event.key === "Backspace") && selectedFieldIds.length) {
+        event.preventDefault();
+        deleteSelection();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    mode,
+    selectedTemplate,
+    selectedField,
+    armedFieldType,
+    selectedFieldIds,
+    fieldClipboard,
+    copySelection,
+    pasteClipboard,
+    deleteSelection,
+  ]);
+
+  /** Also loads the template's choices into the editor. */
   function syncSavedTemplateSnapshots(template: Template | null, recipientsOverride?: DraftRecipient[]) {
     const nextRecipients = recipientsOverride || (
       template?.recipients?.length
@@ -507,6 +718,10 @@ export default function ContractsClient({
     setSavedFieldsSnapshot(snapshotFields(template?.fields || []));
     setSavedRecipientsSnapshot(snapshotRecipients(nextRecipients));
     setSavedEditableSnapshot(template?.editableContent || "");
+    const nextChoices = choiceDraftsOf(template);
+    setTemplateChoices(nextChoices);
+    setSavedChoicesSnapshot(snapshotChoices(nextChoices));
+    setSelectedFieldIds([]);
   }
 
   async function createTemplate() {
@@ -566,6 +781,114 @@ export default function ContractsClient({
       setNotice(copy.templateCreated);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /**
+   * Build a template from DocuSign template downloads. The files are read and
+   * merged in the browser (a scanned lease is megabytes of base64 the server
+   * never needs); what goes up is one PDF, then the template, then its fields
+   * and roles -- the same calls a hand-made template goes through.
+   */
+  async function importDocusign() {
+    if (!docusignFiles.length) {
+      setError(copy.docusignPickFiles);
+      return;
+    }
+    setBusy("docusign");
+    setDocusignStep(0);
+    setError(null);
+    setNotice(null);
+    try {
+      const { buildDocusignTemplate } = await import("./docusign-import-client");
+      let draft;
+      try {
+        draft = await buildDocusignTemplate(docusignFiles, docusignName.trim() || undefined);
+      } catch (err) {
+        if (err instanceof Error && err.message === "no_documents") throw new Error(copy.docusignNoDocuments);
+        if (err instanceof SyntaxError) throw new Error(copy.docusignBadFile(err.message));
+        throw err;
+      }
+
+      setDocusignStep(1);
+      const pdfName = `${safeFileStem(draft.name)}.pdf`;
+      const file = new File([draft.pdf], pdfName, { type: "application/pdf" });
+      const pathname = `contracts/templates/${userId}/${Date.now()}-docusign.pdf`;
+      const blob = await uploadContractFile(pathname, file, copy.fileUploadFailed);
+
+      setDocusignStep(2);
+      const createRes = await fetch("/api/contracts/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: draft.name,
+          description: uploadDescription,
+          sourceType: "PDF",
+          sourceUrl: blob.url,
+          sourcePathname: blob.pathname,
+          sourceFilename: pdfName,
+          sourceContentType: "application/pdf",
+          sourceSize: file.size,
+          pdfUrl: blob.url,
+          pdfPathname: blob.pathname,
+          pdfFilename: pdfName,
+          pdfContentType: "application/pdf",
+          pdfSize: file.size,
+          recipients: draft.recipients,
+        }),
+      });
+      const created = await readJsonResponse<{ template: Template; error?: string }>(createRes);
+      if (!createRes.ok || !created.template) throw new Error(created.error || copy.uploadFailed);
+
+      setDocusignStep(3);
+      // A template without its fields is not what was imported: whatever
+      // goes wrong here -- a refusal, a dropped connection, a reply that is
+      // not JSON -- it is taken back out, so trying again leaves no empty copy.
+      let template: Template;
+      try {
+        const patchRes = await fetch(`/api/contracts/templates/${created.template.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fields: draft.fields, recipients: draft.recipients }),
+        });
+        const patched = await readJsonResponse<{ template: Template; error?: string }>(patchRes);
+        if (!patchRes.ok || !patched.template) throw new Error(patched.error || copy.saveFailed);
+        template = patched.template;
+      } catch (err) {
+        await fetch(`/api/contracts/templates/${created.template.id}`, { method: "DELETE" }).catch(() => {});
+        throw err;
+      }
+      const skipped = Object.entries(draft.skipped)
+        .filter(([, count]) => count > 0)
+        // DocuSign's own names ("signerAttachmentTabs"), minus the plural.
+        .map(([kind, count]) => `${kind.replace(/Tabs$/, "")} ×${count}`);
+      const summary = [
+        copy.docusignSummary(
+          template.name,
+          template.pageCount,
+          template.fields?.length ?? draft.fields.length,
+          template.recipients?.length ?? draft.recipients.length,
+        ),
+        skipped.length ? copy.docusignSkipped(skipped.join(", ")) : "",
+        draft.unnamed ? copy.docusignUnnamed(draft.unnamed) : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      setDocusignFiles([]);
+      setDocusignName("");
+      setUploadDescription("");
+      // Straight to the template's own editor: staying on /new would leave the
+      // URL on a blank form that a refresh loses.
+      try {
+        window.sessionStorage.setItem(FLASH_KEY, summary);
+      } catch {
+        /* storage blocked: the editor opens without the summary */
+      }
+      router.push(`/contracts/templates/${template.id}`);
+    } catch (err) {
+      setError(copy.docusignFailed(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(null);
     }
@@ -652,6 +975,117 @@ export default function ContractsClient({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
+    }
+  }
+
+  /** The server's reason a page change was refused, in words. */
+  function pageChangeError(
+    data: { error?: string; detail?: string; count?: number },
+    action: "remove" | "move",
+  ) {
+    if (data.error === "envelopes_in_flight") {
+      return action === "remove" ? copy.pagesInFlight(data.count ?? "") : copy.reorderInFlight(data.count ?? "");
+    }
+    if (data.error === "last_page") return copy.lastPage;
+    if (data.error === "out_of_range") return copy.pageOutOfRange;
+    if (data.error === "template_changed") return copy.templateChangedReload;
+    const reason = data.detail || data.error || copy.unknownReason;
+    return action === "remove" ? copy.removePageFailed(reason) : copy.movePageFailed(reason);
+  }
+
+  /** After a page change the server's template is the truth: fields, pages, choices. */
+  function applyPageChange(template: Template) {
+    setTemplates((prev) => prev.map((item) => (item.id === template.id ? template : item)));
+    const nextFields = template.fields || [];
+    setFields(nextFields);
+    setSavedFieldsSnapshot(snapshotFields(nextFields));
+    // The server renumbered the choices' pages along with the document.
+    const nextChoices = choiceDraftsOf(template);
+    setTemplateChoices(nextChoices);
+    setSavedChoicesSnapshot(snapshotChoices(nextChoices));
+    setFieldInsertPage((prev) => Math.min(prev, template.pageCount || 1));
+    setSelectedFieldId(null);
+    setSelectedFieldIds([]);
+  }
+
+  /**
+   * Take a page out of the template. A page carries its fields away and every
+   * later field slides up a page number; both are irreversible, so the count
+   * is said before it happens.
+   */
+  async function removePage(pageNumber: number) {
+    if (!selectedTemplate) return;
+    if ((fieldsDirty || choicesDirty || editableDirty) && !window.confirm(copy.confirmPageChangeUnsaved)) return;
+    const doomed = fields.filter((field) => field.page === pageNumber).length;
+    const warning = doomed
+      ? copy.confirmRemovePageWithFields(pageNumber, doomed)
+      : copy.confirmRemovePage(pageNumber);
+    if (!window.confirm(warning)) return;
+    setBusy("remove-page");
+    setBusyPage(pageNumber);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/contracts/templates/${selectedTemplate.id}/pages/${pageNumber}`, {
+        method: "DELETE",
+      });
+      const data = await readJsonResponse<{
+        template?: Template;
+        removedFields?: number;
+        error?: string;
+        detail?: string;
+        count?: number;
+      }>(res);
+      if (!res.ok || !data.template) throw new Error(pageChangeError(data, "remove"));
+      applyPageChange(data.template);
+      setNotice(
+        data.removedFields
+          ? copy.pageRemovedWithFields(pageNumber, data.removedFields)
+          : copy.pageRemoved(pageNumber),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+      setBusyPage(null);
+    }
+  }
+
+  /**
+   * Move a page to another position. The server hands back the whole
+   * template, so unsaved box moves would vanish without a word -- hence the
+   * question first.
+   */
+  async function movePage(from: number, to: number) {
+    if (!selectedTemplate || from === to) return;
+    if ((fieldsDirty || choicesDirty || editableDirty) && !window.confirm(copy.confirmPageChangeUnsaved)) return;
+    setBusy("move-page");
+    setBusyPage(from);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/contracts/templates/${selectedTemplate.id}/pages`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from, to }),
+      });
+      const data = await readJsonResponse<{
+        template?: Template;
+        moved?: number;
+        error?: string;
+        detail?: string;
+        count?: number;
+      }>(res);
+      if (!res.ok || !data.template) throw new Error(pageChangeError(data, "move"));
+      applyPageChange(data.template);
+      setNotice(copy.pageMoved(from, to));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+      setBusyPage(null);
+      setDragPage(null);
+      setDropPage(null);
     }
   }
 
@@ -750,10 +1184,32 @@ export default function ContractsClient({
     void saveTemplateRecipientsOnly(templateRecipients);
   }
 
-  function addField(type: FieldType) {
+  /**
+   * A new field. `at` is where an armed type was clicked onto the page (the
+   * field is centred there); without it, the old cascade down the left edge.
+   */
+  function addField(type: FieldType, at?: { page: number; x: number; y: number }) {
     localFieldCounterRef.current += 1;
     const id = `local-${localFieldCounterRef.current}`;
-    const targetPage = validFieldInsertPage;
+    const targetPage = at?.page ?? validFieldInsertPage;
+    const width =
+      type === "CHECKBOX" || type === "RADIO"
+        ? 0.04
+        : type === "INITIALS"
+          ? 0.1
+          : type === "REDACTION"
+            ? 0.22
+            : 0.28;
+    const height =
+      type === "SIGNATURE"
+        ? 0.08
+        : type === "INITIALS"
+          ? 0.05
+          : type === "CHECKBOX" || type === "RADIO"
+            ? 0.03
+            : type === "REDACTION"
+              ? 0.035
+              : 0.045;
     setFields((prev) => [
       ...prev,
       {
@@ -763,26 +1219,12 @@ export default function ContractsClient({
         required: !["REDACTION", "CHECKBOX", "RADIO", "DATE_SIGNED", "FULL_NAME"].includes(type),
         recipientIndex: type === "REDACTION" ? null : 1,
         page: targetPage,
-        x: 0.12,
-        y: 0.12 + Math.min(prev.filter((field) => field.page === targetPage).length, 8) * 0.06,
-        width:
-          type === "CHECKBOX" || type === "RADIO"
-            ? 0.04
-            : type === "INITIALS"
-              ? 0.1
-              : type === "REDACTION"
-                ? 0.22
-                : 0.28,
-        height:
-          type === "SIGNATURE"
-            ? 0.08
-            : type === "INITIALS"
-              ? 0.05
-              : type === "CHECKBOX" || type === "RADIO"
-                ? 0.03
-                : type === "REDACTION"
-                  ? 0.035
-                  : 0.045,
+        x: at ? clamp(at.x - width / 2, 0, 1 - width) : 0.12,
+        y: at
+          ? clamp(at.y - height / 2, 0, 1 - height)
+          : 0.12 + Math.min(prev.filter((field) => field.page === targetPage).length, 8) * 0.06,
+        width,
+        height,
         placeholder: null,
         defaultValue: null,
         fontSize: null,
@@ -792,6 +1234,82 @@ export default function ContractsClient({
       },
     ]);
     setSelectedFieldId(id);
+    setFieldInsertPage(targetPage);
+  }
+
+  /**
+   * Read the document's own layout and lay fields out from it: a short label
+   * ending in ":" with clear space after it is a blank. Everything it adds is
+   * an ordinary unsaved field, so a wrong guess is deleted or dragged like any
+   * other.
+   */
+  async function detectFields() {
+    if (!selectedTemplate || detecting) return;
+    setDetecting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const pdfjs = await import("pdfjs-dist");
+      pdfjs.GlobalWorkerOptions.workerSrc ||= new URL(
+        "pdfjs-dist/build/pdf.worker.mjs",
+        import.meta.url,
+      ).toString();
+      const doc = await pdfjs.getDocument({ url: selectedTemplate.pdfUrl, withCredentials: true }).promise;
+      const added: TemplateField[] = [];
+      try {
+        for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
+          const page = await doc.getPage(pageNumber);
+          const viewport = page.getViewport({ scale: 1 });
+          const content = await page.getTextContent();
+          const items = (content.items as unknown[])
+            .filter((item): item is TextItemLike => Boolean(item) && typeof (item as TextItemLike).str === "string")
+            .filter((item) => item.str.trim().length > 0)
+            .map((item) => ({
+              text: item.str.trim(),
+              x: item.transform[4],
+              y: item.transform[5],
+              width: item.width,
+              height: item.height,
+            }));
+          for (const suggestion of suggestFieldsForPage(items, viewport.width, viewport.height)) {
+            localFieldCounterRef.current += 1;
+            added.push({
+              id: `local-${localFieldCounterRef.current}`,
+              type: suggestion.type,
+              label: suggestion.label,
+              required: true,
+              recipientIndex: 1,
+              page: pageNumber,
+              x: suggestion.x,
+              y: suggestion.y,
+              width: suggestion.width,
+              height: suggestion.height,
+              placeholder: null,
+              defaultValue: null,
+              fontSize: null,
+              sortOrder: 0,
+              groupName: null,
+              optionValue: null,
+            });
+          }
+        }
+      } finally {
+        void doc.destroy();
+      }
+      if (added.length === 0) {
+        setNotice(copy.detectNone);
+        return;
+      }
+      setFields((prev) => [
+        ...prev,
+        ...added.map((field, index) => ({ ...field, sortOrder: prev.length + index })),
+      ]);
+      setNotice(copy.detectFound(added.length));
+    } catch (err) {
+      setError(err instanceof Error && err.message ? `${copy.detectFailed} ${err.message}` : copy.detectFailed);
+    } finally {
+      setDetecting(false);
+    }
   }
 
   /**
@@ -838,6 +1356,10 @@ export default function ContractsClient({
     setBusy("fields");
     setError(null);
     setNotice(null);
+    // Changed choices ride along when they are complete; one still being
+    // typed waits for its own save button rather than blocking the fields.
+    const choicesPayload = choicesDirty ? serializeChoices(templateChoices, copy) : null;
+    const choicesToo = choicesPayload?.ok === true ? choicesPayload.choices : null;
     try {
       const res = await fetch(`/api/contracts/templates/${selectedTemplate.id}`, {
         method: "PATCH",
@@ -849,6 +1371,7 @@ export default function ContractsClient({
             required: field.type === "REDACTION" || AUTO_TYPES.has(field.type) ? false : field.required,
             recipientIndex: field.type === "REDACTION" ? null : field.recipientIndex ?? 1,
           })),
+          ...(choicesToo ? { choices: choicesToo.length ? choicesToo : null } : {}),
         }),
       });
       const data = await readJsonResponse<{ template: Template; error?: string }>(res);
@@ -870,6 +1393,11 @@ export default function ContractsClient({
       setFields(nextFields);
       setSavedFieldsSnapshot(snapshotFields(nextFields));
       setSavedRecipientsSnapshot(snapshotRecipients(nextRecipients));
+      if (choicesToo) {
+        const nextChoices = choiceDraftsOf(data.template);
+        setTemplateChoices(nextChoices);
+        setSavedChoicesSnapshot(snapshotChoices(nextChoices));
+      }
       setNotice(mode === "create" ? copy.templateSaved : copy.fieldsSaved);
       return true;
     } catch (err) {
@@ -917,20 +1445,89 @@ export default function ContractsClient({
       clearTimeout(recipientAutoSaveTimerRef.current);
       recipientAutoSaveTimerRef.current = null;
     }
+    if (choicesDirty) {
+      const checked = serializeChoices(templateChoices, copy);
+      if (!checked.ok) {
+        setError(checked.error);
+        return false;
+      }
+    }
     let ok = true;
     if (editableDirty) {
       ok = await saveEditableContent();
     }
-    if (ok && (fieldsDirty || recipientsDirty)) {
+    if (ok && (fieldsDirty || recipientsDirty || choicesDirty)) {
       ok = await saveFields();
     }
     return ok;
   }
 
-  /** The sender's blanks on the template being sent (role 0). */
-  const sendSenderFields = useMemo(
-    () => (sendTemplate?.fields ?? []).filter((field) => field.recipientIndex === SENDER_ROLE && field.type !== "REDACTION"),
+  async function saveChoices() {
+    if (!selectedTemplate) return;
+    const payload = serializeChoices(templateChoices, copy);
+    if (!payload.ok) {
+      setError(payload.error);
+      return;
+    }
+    setBusy("choices");
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/contracts/templates/${selectedTemplate.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ choices: payload.choices.length ? payload.choices : null }),
+      });
+      const data = await readJsonResponse<{ template: Template; error?: string }>(res);
+      if (!res.ok || !data.template) throw new Error(data.error || copy.choicesSaveFailed);
+      // Only the choices: the fields on screen may hold edits not saved yet.
+      setTemplates((prev) =>
+        prev.map((item) => (item.id === data.template.id ? { ...item, choices: data.template.choices } : item)),
+      );
+      const nextChoices = choiceDraftsOf(data.template);
+      setTemplateChoices(nextChoices);
+      setSavedChoicesSnapshot(snapshotChoices(nextChoices));
+      setNotice(copy.choicesSaved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** The send-time choices of the template being sent. */
+  const sendChoiceList = useMemo(
+    () => (sendTemplate ? parseChoices(sendTemplate.choices, { pageCount: sendTemplate.pageCount }) : []),
     [sendTemplate],
+  );
+  /** What the picks mean: pages that go, fields dropped, boxes ticked -- as the server will apply them. */
+  const sendResolved = useMemo(() => {
+    const resolved = resolveChoices(sendChoiceList, sendChoices, sendTemplate?.pageCount ?? 1);
+    // A choice that picks one option of a radio group decides the whole
+    // group: the other options are locked too, or the sender could tick a
+    // second answer next to the choice's. Same rule as the server's send.
+    const groupOf = (field: TemplateField) => field.groupName || field.id;
+    const radios = (sendTemplate?.fields ?? []).filter((field) => field.type === "RADIO");
+    const controlledGroups = new Set(
+      radios.filter((field) => resolved.controlledFieldIds.has(field.id)).map(groupOf),
+    );
+    for (const field of radios) {
+      if (controlledGroups.has(groupOf(field))) resolved.controlledFieldIds.add(field.id);
+    }
+    return resolved;
+  }, [sendChoiceList, sendChoices, sendTemplate]);
+  /** Every field that goes out with these picks, for the page preview. */
+  const sendPreviewFields = useMemo(() => {
+    if (!sendTemplate) return [];
+    const kept = new Set(sendResolved.keptPages);
+    return sendTemplate.fields.filter(
+      (field) => field.type !== "REDACTION" && kept.has(field.page) && !sendResolved.droppedFieldIds.has(field.id),
+    );
+  }, [sendTemplate, sendResolved]);
+  /** The sender's blanks on the template being sent (role 0) that go out. */
+  const sendSenderFields = useMemo(
+    () => sendPreviewFields.filter((field) => field.recipientIndex === SENDER_ROLE),
+    [sendPreviewFields],
   );
   /** Earlier contracts from the same template, whose blanks can be copied in. */
   const copyableEnvelopes = useMemo(
@@ -949,6 +1546,10 @@ export default function ContractsClient({
   /** The sender's current answer for one of their fields, defaults filled in. */
   function senderValueOf(field: Pick<TemplateField, "id" | "type" | "defaultValue">): FillValue {
     if (TICKABLE_TYPES.has(field.type)) {
+      // A box a choice controls is the choice's to tick.
+      if (sendResolved.controlledFieldIds.has(field.id)) {
+        return { checked: sendResolved.checkedFieldIds.has(field.id) };
+      }
       return { checked: senderInputs[field.id]?.checked ?? field.defaultValue === "true" };
     }
     return { value: senderInputs[field.id]?.value ?? field.defaultValue ?? "" };
@@ -981,6 +1582,18 @@ export default function ContractsClient({
     const out: TemplateField[] = [];
     const groups = new Map<string, { required: boolean; picked: boolean; first: TemplateField }>();
     for (const field of sendSenderFields) {
+      // A choice decides these; the sender cannot be asked to tick them --
+      // but an option a choice ticked does answer its radio group.
+      if (sendResolved.controlledFieldIds.has(field.id)) {
+        if (field.type === "RADIO") {
+          const key = field.groupName || field.id;
+          const group = groups.get(key) ?? { required: false, picked: false, first: field };
+          group.required ||= field.required;
+          group.picked ||= sendResolved.checkedFieldIds.has(field.id);
+          groups.set(key, group);
+        }
+        continue;
+      }
       if (field.type === "RADIO") {
         const key = field.groupName || field.id;
         const group = groups.get(key) ?? { required: false, picked: false, first: field };
@@ -1019,11 +1632,28 @@ export default function ContractsClient({
         envelope?: {
           title: string;
           values?: Array<{ fieldId: string; recipientId: string | null; value: string | null; checked: boolean | null }>;
+          choiceSelections?: unknown;
         };
         error?: string;
       }>(res);
       if (!res.ok || !data.envelope) throw new Error(data.error || copy.loadEnvelopeFailed);
-      const senderIds = new Set(sendSenderFields.map((field) => field.id));
+      // The earlier contract's version first: it decides which blanks there are.
+      const picks = data.envelope.choiceSelections;
+      if (picks && typeof picks === "object" && !Array.isArray(picks)) {
+        const restored: Record<string, string> = {};
+        for (const choice of sendChoiceList) {
+          const pick = (picks as Record<string, unknown>)[choice.key];
+          if (typeof pick === "string" && choice.options.some((option) => option.key === pick)) restored[choice.key] = pick;
+        }
+        setSendChoices(restored);
+      }
+      // Every sender field of the template, not only the ones the current
+      // picks show: the restored picks may bring others back.
+      const senderIds = new Set(
+        sendTemplate.fields
+          .filter((field) => field.recipientIndex === SENDER_ROLE && field.type !== "REDACTION")
+          .map((field) => field.id),
+      );
       const next: Record<string, FillValue> = {};
       for (const item of data.envelope.values ?? []) {
         // The sender's answers only: a signer's are theirs, not the next renter's.
@@ -1101,6 +1731,7 @@ export default function ContractsClient({
           recipients: roles.length
             ? cleanedRecipients
             : cleanedRecipients.filter((item) => item.name && isDraftEmail(item.email)),
+          ...(sendChoiceList.length ? { choices: sendResolved.selections } : {}),
           senderValues: sendSenderFields.map((field) => {
             const current = senderValueOf(field);
             return TICKABLE_TYPES.has(field.type)
@@ -1125,6 +1756,7 @@ export default function ContractsClient({
       setSendMessage("");
       setSendCc("");
       setSenderInputs({});
+      setSendChoices({});
       setSendMissing(new Set());
       setCopiedFrom("");
       setRecipients(sendTemplate ? recipientsForTemplate(sendTemplate, null) : [{ name: "", email: "", include: true }]);
@@ -1201,6 +1833,7 @@ export default function ContractsClient({
   function selectSendTemplate(templateId: string) {
     setSendTemplateId(templateId);
     setSenderInputs({});
+    setSendChoices({});
     setSendMissing(new Set());
     setCopiedFrom("");
     setSendError(null);
@@ -1312,6 +1945,47 @@ export default function ContractsClient({
               <textarea className="input mt-1 min-h-20" value={sendMessage} onChange={(e) => setSendMessage(e.target.value)} placeholder={copy.messagePlaceholder} />
             </label>
           </div>
+          {sendTemplate && sendChoiceList.length > 0 && (
+            <div className="mt-4 space-y-3 rounded-lg border border-[var(--line)] p-3 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-medium">{copy.sendChoicesHeading}</div>
+                <div className="text-sm text-[var(--ink-soft)]">
+                  {copy.pagesOut(sendResolved.keptPages.length, sendTemplate.pageCount)}
+                </div>
+              </div>
+              {sendChoiceList.map((choice) => (
+                <div key={choice.key} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="min-w-24 text-[var(--ink-mid)]">{choice.label}</span>
+                  <div
+                    className="inline-flex flex-wrap overflow-hidden rounded-lg border border-[var(--line-strong)]"
+                    role="radiogroup"
+                    aria-label={choice.label}
+                  >
+                    {choice.options.map((option) => {
+                      const on = sendResolved.selections[choice.key] === option.key;
+                      return (
+                        <button
+                          key={option.key}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          className={`px-3 py-1.5 text-sm ${
+                            on ? "bg-[var(--ink)] text-[var(--surface)]" : "hover:bg-[var(--surface-muted)]"
+                          }`}
+                          onClick={() => {
+                            setSendChoices((prev) => ({ ...prev, [choice.key]: option.key }));
+                            setSendMissing(new Set());
+                          }}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="mt-4 space-y-2">
             <div className="font-medium">{copy.stepSigners}</div>
             {recipients.map((recipient, index) => {
@@ -1380,7 +2054,10 @@ export default function ContractsClient({
               <SenderDocumentFill
                 pdfUrl={sendTemplate.pdfUrl}
                 pageSizes={defaultPageSizes(sendTemplate)}
-                fields={sendTemplate.fields.filter((field) => field.type !== "REDACTION")}
+                fields={sendPreviewFields}
+                keptPages={sendResolved.keptPages}
+                controlledIds={sendResolved.controlledFieldIds}
+                controlledLabel={copy.controlledByChoice}
                 roleNames={["", ...(sendTemplate.recipients ?? []).map((role) => role.name)]}
                 valueOf={(field) => senderValueOf(field as TemplateField)}
                 onChange={setSenderValue}
@@ -1646,6 +2323,65 @@ export default function ContractsClient({
                 <button type="button" className="btn-primary mt-3" disabled={busy === "upload"} onClick={createTemplate}>
                   <BusyLabel busy={busy === "upload"} idle={copy.uploadCreate} working={copy.uploading} />
                 </button>
+
+                <div className="mt-4 rounded-lg border border-dashed border-[var(--line-strong)] p-3 dark:border-neutral-700">
+                  <div className="font-medium">{copy.docusignHeading}</div>
+                  <p className="mt-1 text-xs text-[var(--ink-soft)]">{copy.docusignHint}</p>
+                  <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                    <label className="block text-sm">
+                      <span className="font-medium">{copy.docusignFiles}</span>
+                      <input
+                        className="input mt-1"
+                        type="file"
+                        multiple
+                        accept="application/json,.json"
+                        onChange={(e) => setDocusignFiles(Array.from(e.target.files ?? []))}
+                      />
+                      {docusignFiles.length > 1 && (
+                        <span className="mt-1 block text-xs text-[var(--ink-soft)]">
+                          {copy.docusignFilesChosen(docusignFiles.length)}
+                        </span>
+                      )}
+                    </label>
+                    <label className="block text-sm">
+                      <span className="font-medium">{copy.docusignName}</span>
+                      <input
+                        className="input mt-1"
+                        value={docusignName}
+                        onChange={(e) => setDocusignName(e.target.value)}
+                        placeholder={copy.docusignNamePlaceholder}
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary mt-3"
+                    disabled={busy === "docusign" || docusignFiles.length === 0}
+                    onClick={() => void importDocusign()}
+                  >
+                    <BusyLabel busy={busy === "docusign"} idle={copy.docusignButton} working={copy.docusignImporting} />
+                  </button>
+                  {busy === "docusign" && (
+                    <ol className="mt-3 space-y-1 text-sm">
+                      {[copy.docusignStepRead, copy.docusignStepUpload, copy.docusignStepCreate, copy.docusignStepFields].map(
+                        (label, index) => (
+                          <li
+                            key={label}
+                            className={
+                              index < docusignStep
+                                ? "text-emerald-700"
+                                : index === docusignStep
+                                  ? "font-semibold text-[var(--ink)]"
+                                  : "text-[var(--ink-soft)]"
+                            }
+                          >
+                            {index < docusignStep ? "✓" : index === docusignStep ? "…" : "·"} {label}
+                          </li>
+                        ),
+                      )}
+                    </ol>
+                  )}
+                </div>
               </>
             )}
           </div>
@@ -1863,10 +2599,157 @@ export default function ContractsClient({
                       minWidth: pdfZoom > 1 ? `${Math.round(pdfZoom * 100)}%` : undefined,
                     }}
                   >
-                    <div className="mb-1 text-xs text-[var(--ink-soft)]">Page {page.page}</div>
+                    {/* The header is the drag handle, not the page: dragging a
+                        full-size page through a list of full-size pages is a
+                        fight, and the header is at the top of the one in view. */}
                     <div
-                      className="relative w-full overflow-hidden rounded-lg border border-[var(--line-strong)] bg-white dark:border-neutral-700 dark:bg-[var(--ink)]"
+                      className={`mb-1 flex items-center justify-between gap-2 rounded px-1 py-0.5 text-xs text-[var(--ink-soft)] transition ${
+                        dragPage === page.page ? "opacity-40" : ""
+                      } ${
+                        dropPage === page.page && dragPage !== null && dragPage !== page.page
+                          ? "bg-blue-50 ring-2 ring-blue-400 dark:bg-blue-950"
+                          : ""
+                      }`}
+                      draggable={reorderable}
+                      onDragStart={(event) => {
+                        if (!reorderable) return;
+                        setDragPage(page.page);
+                        event.dataTransfer.effectAllowed = "move";
+                        // Firefox starts no drag at all without a payload.
+                        event.dataTransfer.setData("text/plain", String(page.page));
+                      }}
+                      onDragEnd={() => {
+                        setDragPage(null);
+                        setDropPage(null);
+                      }}
+                      onDragOver={(event) => {
+                        if (dragPage === null) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        setDropPage(page.page);
+                      }}
+                      onDragLeave={() => setDropPage((current) => (current === page.page ? null : current))}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const from = dragPage;
+                        setDragPage(null);
+                        setDropPage(null);
+                        if (from !== null && from !== page.page) void movePage(from, page.page);
+                      }}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {reorderable && (
+                          <span className="cursor-grab select-none text-[var(--ink-soft)]" title={copy.dragPageTitle} aria-hidden>
+                            ⠿
+                          </span>
+                        )}
+                        <span>{copy.pageN(page.page)}</span>
+                        {busyPage === page.page && (
+                          <span>{busy === "move-page" ? copy.movingPage : busy === "remove-page" ? copy.removingPage : ""}</span>
+                        )}
+                      </span>
+                      <span className="flex items-center gap-0.5">
+                        {/* Buttons as well as the drag: one step at a time is
+                            precise and works on a touchscreen. */}
+                        {pageSizes.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              className="rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--surface-muted)] disabled:opacity-30"
+                              disabled={busy !== null || page.page === 1}
+                              title={copy.movePageUp}
+                              aria-label={copy.movePageUp}
+                              onClick={() => void movePage(page.page, page.page - 1)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--surface-muted)] disabled:opacity-30"
+                              disabled={busy !== null || page.page === pageSizes.length}
+                              title={copy.movePageDown}
+                              aria-label={copy.movePageDown}
+                              onClick={() => void movePage(page.page, page.page + 1)}
+                            >
+                              ↓
+                            </button>
+                            {/* Only with a page to spare: a template keeps one. */}
+                            <button
+                              type="button"
+                              className="rounded px-1.5 py-0.5 text-[11px] text-[color:var(--bad-fg)] hover:bg-[var(--bad-bg)] disabled:opacity-40"
+                              disabled={busy !== null}
+                              onClick={() => void removePage(page.page)}
+                            >
+                              {copy.removePage}
+                            </button>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    <div
+                      className={`relative w-full overflow-hidden rounded-lg border bg-white dark:bg-[var(--ink)] ${
+                        armedFieldType
+                          ? "cursor-crosshair border-blue-400 ring-2 ring-blue-200 dark:border-blue-500"
+                          : "border-[var(--line-strong)] dark:border-neutral-700"
+                      }`}
                       style={{ aspectRatio: `${page.width} / ${page.height}` }}
+                      // The lasso. Pointer capture rather than window listeners:
+                      // the drag keeps reporting here even off the page's edge.
+                      onPointerDown={(event) => {
+                        // An armed type waits for a click; a pointerdown on a
+                        // field is that field's own move.
+                        if (armedFieldType || event.button !== 0) return;
+                        // The page canvas covers the container, so the test is
+                        // "did this land on a field", not "on the container".
+                        if ((event.target as HTMLElement).closest("[data-field-box]")) return;
+                        // Touch is left to scroll the pages.
+                        if (event.pointerType === "touch") return;
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        const x = (event.clientX - rect.left) / rect.width;
+                        const y = (event.clientY - rect.top) / rect.height;
+                        setMarquee({ page: page.page, rect, x1: x, y1: y, x2: x, y2: y });
+                      }}
+                      onPointerMove={(event) => {
+                        if (!marquee || marquee.page !== page.page) return;
+                        const { clientX, clientY } = event;
+                        setMarquee((current) =>
+                          current && {
+                            ...current,
+                            x2: (clientX - current.rect.left) / current.rect.width,
+                            y2: (clientY - current.rect.top) / current.rect.height,
+                          },
+                        );
+                      }}
+                      onPointerUp={(event) => {
+                        if (!marquee || marquee.page !== page.page) return;
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                          event.currentTarget.releasePointerCapture(event.pointerId);
+                        }
+                        // A click on bare page is a lasso with no area: it
+                        // catches nothing and so clears the selection.
+                        const caught = fieldsInMarquee(
+                          fields,
+                          page.page,
+                          normalizeMarquee(marquee.x1, marquee.y1, marquee.x2, marquee.y2),
+                        );
+                        setSelectedFieldIds(caught);
+                        if (caught.length) setFieldInsertPage(page.page);
+                        setMarquee(null);
+                      }}
+                      onPointerCancel={() => setMarquee(null)}
+                      onClick={(event) => {
+                        if (!armedFieldType) return;
+                        // A click on an existing field is not a request for another.
+                        if ((event.target as HTMLElement).closest("[data-field-box]")) return;
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        addField(armedFieldType, {
+                          page: page.page,
+                          x: (event.clientX - rect.left) / rect.width,
+                          y: (event.clientY - rect.top) / rect.height,
+                        });
+                        setArmedFieldType(null);
+                      }}
                     >
                       <PdfPageCanvas
                         url={selectedTemplate.pdfUrl}
@@ -1879,12 +2762,13 @@ export default function ContractsClient({
                       </div>
                       {fields.filter((field) => field.page === page.page).map((field) => {
                         const color = fieldColor(field);
-                        const isSelected = field.id === selectedFieldId;
+                        const isSelected = field.id === selectedFieldId || selectedFieldIds.includes(field.id);
                         return (
                         <div
                           key={field.id}
                           role="button"
                           tabIndex={0}
+                          data-field-box=""
                           className={`absolute box-border select-none rounded border px-1 text-left text-[11px] font-semibold transition ${
                             isSelected ? "ring-2 ring-neutral-900 ring-offset-1 dark:ring-neutral-100" : ""
                           }`}
@@ -1917,9 +2801,22 @@ export default function ContractsClient({
                             if (event.detail >= 2) return;
                             event.preventDefault();
                             setFieldInsertPage(field.page);
+                            const inSelection = selectedFieldIds.includes(field.id);
+                            // Shift or ⌘ adds or removes one box without a
+                            // drag, so building a selection nudges nothing.
+                            if (event.shiftKey || event.metaKey || event.ctrlKey) {
+                              setSelectedFieldIds((prev) =>
+                                inSelection ? prev.filter((id) => id !== field.id) : [...prev, field.id],
+                              );
+                              return;
+                            }
+                            // Grabbing a selected box drags the whole selection;
+                            // grabbing another starts over from that box alone.
+                            if (!inSelection) setSelectedFieldIds([field.id]);
                             const rect = event.currentTarget.parentElement?.getBoundingClientRect();
                             if (!rect) return;
                             const minSize = fieldMinSize(field.type);
+                            const travelling = inSelection ? selectedFieldIds : [field.id];
                             setFieldInteraction({
                               id: field.id,
                               mode: "move",
@@ -1932,6 +2829,12 @@ export default function ContractsClient({
                               minWidth: minSize.width,
                               minHeight: minSize.height,
                               rect,
+                              group:
+                                travelling.length > 1
+                                  ? fields
+                                      .filter((item) => travelling.includes(item.id))
+                                      .map((item) => ({ id: item.id, x: item.x, y: item.y, width: item.width, height: item.height }))
+                                  : undefined,
                             });
                           }}
                         >
@@ -1972,6 +2875,20 @@ export default function ContractsClient({
                         </div>
                       );
                       })}
+                      {marquee?.page === page.page && (() => {
+                        const box = normalizeMarquee(marquee.x1, marquee.y1, marquee.x2, marquee.y2);
+                        return (
+                          <div
+                            className="pointer-events-none absolute rounded-sm border-2 border-blue-500 bg-blue-400/20"
+                            style={{
+                              left: `${box.x * 100}%`,
+                              top: `${box.y * 100}%`,
+                              width: `${box.width * 100}%`,
+                              height: `${box.height * 100}%`,
+                            }}
+                          />
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}
@@ -1993,8 +2910,24 @@ export default function ContractsClient({
                     ))}
                   </select>
                 </label>
-                {(["SIGNATURE", "INITIALS", "DATE", "TEXT", "CHECKBOX", "RADIO", "DATE_SIGNED", "FULL_NAME", "REDACTION"] as FieldType[]).map((type) => (
-                  <button key={type} type="button" className="btn-secondary text-sm" onClick={() => addField(type)}>
+                <button
+                  type="button"
+                  className="btn-primary text-sm"
+                  disabled={detecting}
+                  title={copy.detectTitle}
+                  onClick={() => void detectFields()}
+                >
+                  <BusyLabel busy={detecting} idle={copy.detectFields} working={copy.detecting} />
+                </button>
+                {PALETTE_TYPES.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className={`text-sm ${armedFieldType === type ? "btn-primary" : "btn-secondary"}`}
+                    aria-pressed={armedFieldType === type}
+                    title={copy.armTitle}
+                    onClick={() => setArmedFieldType((current) => (current === type ? null : type))}
+                  >
                     + {copy.fieldTypes[type]}
                   </button>
                 ))}
@@ -2006,6 +2939,58 @@ export default function ContractsClient({
                 >
                   {copy.duplicateSelected}
                 </button>
+              </div>
+              {armedFieldType && (
+                <div className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+                  {copy.armedHint(copy.fieldTypes[armedFieldType])}
+                  <button type="button" className="ml-2 underline" onClick={() => setArmedFieldType(null)}>
+                    {copy.cancel}
+                  </button>
+                </div>
+              )}
+              {/* The lasso and copy/paste have nothing on screen announcing
+                  them; this row is how anyone finds out, and the only way to
+                  reach them without a keyboard. */}
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-[var(--line-strong)] px-3 py-2 text-xs dark:border-neutral-700">
+                {selectedFieldIds.length > 0 ? (
+                  <span className="font-medium text-[var(--ink-mid)]">{copy.selectedCount(selectedFieldIds.length)}</span>
+                ) : (
+                  <span className="text-[var(--ink-soft)]">{copy.lassoHint}</span>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary px-2 py-1 text-xs"
+                  disabled={!selectedFieldIds.length}
+                  onClick={copySelection}
+                >
+                  {copy.copySelection}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary px-2 py-1 text-xs"
+                  disabled={!fieldClipboard.length}
+                  onClick={pasteClipboard}
+                >
+                  {copy.pasteTo(validFieldInsertPage)}
+                  {fieldClipboard.length > 0 && copy.clipboardCount(fieldClipboard.length)}
+                </button>
+                <button
+                  type="button"
+                  className="px-2 py-1 text-xs text-[color:var(--bad-fg)] hover:underline disabled:text-[var(--ink-soft)] disabled:no-underline"
+                  disabled={!selectedFieldIds.length}
+                  onClick={deleteSelection}
+                >
+                  {copy.deleteSelection}
+                </button>
+                {selectedFieldIds.length > 0 && (
+                  <button
+                    type="button"
+                    className="px-2 py-1 text-xs text-[var(--ink-soft)] hover:underline"
+                    onClick={() => setSelectedFieldIds([])}
+                  >
+                    {copy.clearSelection}
+                  </button>
+                )}
               </div>
               {templateRecipients.length > 1 && (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm dark:border-neutral-800">
@@ -2122,6 +3107,222 @@ export default function ContractsClient({
         )}
       </section>
 
+      {selectedTemplate && (
+        <section className="card p-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold">
+                {copy.choicesHeading}
+                {templateChoices.length > 0 && (
+                  <span className="ml-1 text-sm font-normal text-[var(--ink-soft)]">({templateChoices.length})</span>
+                )}
+              </h2>
+              <p className="text-sm text-[var(--ink-soft)]">{copy.choicesIntro}</p>
+              <p className="mt-1 text-xs text-[var(--ink-soft)]">{copy.choicesKeyHint}</p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary text-sm"
+              disabled={busy === "choices" || !choicesDirty}
+              onClick={() => void saveChoices()}
+            >
+              <BusyLabel busy={busy === "choices"} idle={copy.saveChoices} working={copy.saving} />
+            </button>
+          </div>
+          <div className="mt-3 space-y-3">
+            {templateChoices.length === 0 && (
+              <div className="rounded-lg border border-dashed border-[var(--line-strong)] p-3 text-sm text-[var(--ink-soft)]">
+                {copy.choicesEmpty}
+              </div>
+            )}
+            {templateChoices.map((choice, choiceIndex) => (
+              <div key={choiceIndex} className="space-y-3 rounded-lg border border-[var(--line)] p-3 dark:border-neutral-800">
+                <div className="grid gap-2 sm:grid-cols-[1fr_180px_auto]">
+                  <label className="block text-sm">
+                    <span className="font-medium">{copy.choiceLabel}</span>
+                    <input
+                      className="input mt-1"
+                      value={choice.label}
+                      onChange={(event) => patchChoice(choiceIndex, (c) => ({ ...c, label: event.target.value }))}
+                      placeholder={copy.choiceLabelPlaceholder}
+                    />
+                  </label>
+                  <label className="block text-sm">
+                    <span className="font-medium">{copy.choiceKey}</span>
+                    <input
+                      className="input mt-1 font-mono text-xs"
+                      value={choice.key}
+                      onChange={(event) => patchChoice(choiceIndex, (c) => ({ ...c, key: event.target.value }))}
+                      placeholder={`choice-${choiceIndex + 1}`}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="self-end px-2 py-2 text-xs text-[color:var(--bad-fg)] hover:underline"
+                    onClick={() => setTemplateChoices((prev) => prev.filter((_, i) => i !== choiceIndex))}
+                  >
+                    {copy.removeChoice}
+                  </button>
+                </div>
+                <div className="text-sm font-medium">{copy.optionsHeading}</div>
+                {choice.options.map((option, optionIndex) => (
+                  <div key={optionIndex} className="space-y-2 rounded-lg bg-[var(--surface-muted)] p-2 dark:bg-neutral-900">
+                    <div className="grid gap-2 sm:grid-cols-[1fr_160px_auto_auto]">
+                      <input
+                        className="input"
+                        value={option.label}
+                        onChange={(event) => patchOption(choiceIndex, optionIndex, (o) => ({ ...o, label: event.target.value }))}
+                        placeholder={copy.optionLabelPlaceholder}
+                        aria-label={copy.optionsHeading}
+                      />
+                      <input
+                        className="input font-mono text-xs"
+                        value={option.key}
+                        onChange={(event) => patchOption(choiceIndex, optionIndex, (o) => ({ ...o, key: event.target.value }))}
+                        placeholder={`option-${optionIndex + 1}`}
+                        aria-label={copy.choiceKey}
+                      />
+                      <label className="flex items-center gap-1.5 whitespace-nowrap text-xs">
+                        <input
+                          type="radio"
+                          name={`choice-default-${choiceIndex}`}
+                          checked={choice.defaultIndex === optionIndex}
+                          onChange={() => patchChoice(choiceIndex, (c) => ({ ...c, defaultIndex: optionIndex }))}
+                        />
+                        {copy.defaultOption}
+                      </label>
+                      <button
+                        type="button"
+                        className="px-2 text-xs text-[color:var(--bad-fg)] hover:underline disabled:text-[var(--ink-soft)] disabled:no-underline"
+                        disabled={choice.options.length <= 2}
+                        onClick={() =>
+                          patchChoice(choiceIndex, (c) => ({
+                            ...c,
+                            options: c.options.filter((_, i) => i !== optionIndex),
+                            defaultIndex:
+                              c.defaultIndex === optionIndex
+                                ? 0
+                                : c.defaultIndex > optionIndex
+                                  ? c.defaultIndex - 1
+                                  : c.defaultIndex,
+                          }))
+                        }
+                      >
+                        {copy.removeOption}
+                      </button>
+                    </div>
+                    <div className="text-xs text-[var(--ink-soft)]">{copy.optionPages}</div>
+                    <div className="flex flex-wrap gap-1">
+                      {Array.from({ length: fieldInsertPageMax }, (_, i) => i + 1).map((pageNumber) => {
+                        const on = option.pages.includes(pageNumber);
+                        return (
+                          <button
+                            key={pageNumber}
+                            type="button"
+                            aria-pressed={on}
+                            aria-label={copy.pageN(pageNumber)}
+                            className={`min-w-8 rounded-full border px-2 py-0.5 text-xs ${on ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--surface)]" : "border-[var(--line-strong)] text-[var(--ink-mid)] hover:bg-[var(--surface-muted)]"}`}
+                            onClick={() =>
+                              patchOption(choiceIndex, optionIndex, (o) => ({
+                                ...o,
+                                pages: on
+                                  ? o.pages.filter((p) => p !== pageNumber)
+                                  : [...o.pages, pageNumber].sort((a, b) => a - b),
+                              }))
+                            }
+                          >
+                            {pageNumber}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="text-xs text-[var(--ink-soft)]">{copy.optionChecks}</div>
+                    {checkableFields.length === 0 ? (
+                      <div className="text-xs text-[var(--ink-soft)]">{copy.noCheckable}</div>
+                    ) : (
+                      <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
+                        {checkableFields.map((field) => {
+                          const on = option.check.includes(field.id);
+                          return (
+                            <button
+                              key={field.id}
+                              type="button"
+                              aria-pressed={on}
+                              className={`rounded-full border px-2 py-0.5 text-xs ${on ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--surface)]" : "border-[var(--line-strong)] text-[var(--ink-mid)] hover:bg-[var(--surface-muted)]"}`}
+                              onClick={() =>
+                                patchOption(choiceIndex, optionIndex, (o) => ({
+                                  ...o,
+                                  check: on ? o.check.filter((id) => id !== field.id) : [...o.check, field.id],
+                                }))
+                              }
+                            >
+                              {field.type === "RADIO" ? "○ " : "☐ "}
+                              {copy.fieldOnPage(fieldDisplayLabel(copy, field), field.page)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {optionOwnableFields.length > 0 && (
+                      <>
+                        <div className="text-xs text-[var(--ink-soft)]">{copy.optionFields}</div>
+                        <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto">
+                          {optionOwnableFields.map((field) => {
+                            const on = option.fields.includes(field.id);
+                            return (
+                              <button
+                                key={field.id}
+                                type="button"
+                                aria-pressed={on}
+                                className={`rounded-full border px-2 py-0.5 text-xs ${on ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--surface)]" : "border-[var(--line-strong)] text-[var(--ink-mid)] hover:bg-[var(--surface-muted)]"}`}
+                                onClick={() =>
+                                  patchOption(choiceIndex, optionIndex, (o) => ({
+                                    ...o,
+                                    fields: on ? o.fields.filter((id) => id !== field.id) : [...o.fields, field.id],
+                                  }))
+                                }
+                              >
+                                {copy.fieldOnPage(fieldDisplayLabel(copy, field), field.page)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="btn-secondary text-xs"
+                  disabled={choice.options.length >= 8}
+                  onClick={() =>
+                    patchChoice(choiceIndex, (c) => ({ ...c, options: [...c.options, emptyChoiceOption()] }))
+                  }
+                >
+                  {copy.addOption}
+                </button>
+              </div>
+            ))}
+            {unsavedPickableCount > 0 && (
+              <div className="text-xs text-amber-700 dark:text-amber-400">{copy.unsavedCheckable}</div>
+            )}
+            <button
+              type="button"
+              className="btn-secondary text-sm"
+              disabled={templateChoices.length >= 12}
+              onClick={() =>
+                setTemplateChoices((prev) => [
+                  ...prev,
+                  { key: "", label: "", defaultIndex: 0, options: [emptyChoiceOption(), emptyChoiceOption()] },
+                ])
+              }
+            >
+              {copy.addChoice}
+            </button>
+          </div>
+        </section>
+      )}
+
       {selectedTemplate && selectedField && (
         <FieldEditModal
           copy={copy}
@@ -2168,6 +3369,21 @@ export default function ContractsClient({
       </div>
     </div>
   );
+
+  function patchChoice(index: number, change: (choice: ChoiceDraft) => ChoiceDraft) {
+    setTemplateChoices((prev) => prev.map((choice, i) => (i === index ? change(choice) : choice)));
+  }
+
+  function patchOption(
+    choiceIndex: number,
+    optionIndex: number,
+    change: (option: ChoiceOptionDraft) => ChoiceOptionDraft,
+  ) {
+    patchChoice(choiceIndex, (choice) => ({
+      ...choice,
+      options: choice.options.map((option, i) => (i === optionIndex ? change(option) : option)),
+    }));
+  }
 
   function updateField(id: string, patch: Partial<TemplateField>) {
     setFields((prev) =>
@@ -2263,6 +3479,92 @@ function applyBookingGuest(
     include: true,
   };
   return next;
+}
+
+function emptyChoiceOption(): ChoiceOptionDraft {
+  return { key: "", label: "", pages: [], check: [], fields: [] };
+}
+
+function choiceDraftsOf(template: Pick<Template, "choices" | "pageCount"> | null | undefined): ChoiceDraft[] {
+  if (!template) return [];
+  return parseChoices(template.choices, { pageCount: template.pageCount || Number.POSITIVE_INFINITY }).map((choice) => ({
+    key: choice.key,
+    label: choice.label,
+    defaultIndex: Math.max(0, choice.options.findIndex((option) => option.key === choice.defaultOption)),
+    options: choice.options.map((option) => ({
+      key: option.key,
+      label: option.label,
+      pages: option.pages ?? [],
+      check: option.check ?? [],
+      fields: option.fields ?? [],
+    })),
+  }));
+}
+
+function snapshotChoices(choices: ChoiceDraft[]) {
+  return JSON.stringify(choices);
+}
+
+function uniqueKey(base: string, used: Set<string>) {
+  let key = base;
+  for (let n = 2; used.has(key); n++) key = `${base}-${n}`;
+  return key;
+}
+
+/**
+ * The drafts as the API stores them, or the first thing wrong with them.
+ * Keys left empty are made up from the position; a key once saved stays, so
+ * reordering later does not change what an older envelope recorded.
+ */
+function serializeChoices(
+  drafts: ChoiceDraft[],
+  copy: ContractsCopy,
+): { ok: true; choices: TemplateChoice[] } | { ok: false; error: string } {
+  const usedChoiceKeys = new Set(drafts.map((choice) => choice.key.trim()).filter(Boolean));
+  const seen = new Set<string>();
+  const out: TemplateChoice[] = [];
+  for (const [index, draft] of drafts.entries()) {
+    const label = draft.label.trim();
+    if (!label) return { ok: false, error: copy.choiceNeedLabel };
+    let key = draft.key.trim();
+    if (!key) {
+      key = uniqueKey(`choice-${index + 1}`, usedChoiceKeys);
+      usedChoiceKeys.add(key);
+    }
+    if (!CHOICE_KEY_RE.test(key)) return { ok: false, error: copy.choiceInvalidKey(label) };
+    if (seen.has(key)) return { ok: false, error: copy.choiceDuplicateKey(key) };
+    seen.add(key);
+    if (draft.options.length < 2) return { ok: false, error: copy.choiceNeedTwoOptions(label) };
+    const usedOptionKeys = new Set(draft.options.map((option) => option.key.trim()).filter(Boolean));
+    const seenOptions = new Set<string>();
+    const options: TemplateChoice["options"] = [];
+    for (const [optionIndex, option] of draft.options.entries()) {
+      const optionLabel = option.label.trim();
+      if (!optionLabel) return { ok: false, error: copy.choiceNeedLabel };
+      let optionKey = option.key.trim();
+      if (!optionKey) {
+        optionKey = uniqueKey(`option-${optionIndex + 1}`, usedOptionKeys);
+        usedOptionKeys.add(optionKey);
+      }
+      if (!CHOICE_KEY_RE.test(optionKey)) return { ok: false, error: copy.choiceInvalidKey(optionLabel) };
+      if (seenOptions.has(optionKey)) return { ok: false, error: copy.choiceDuplicateKey(optionKey) };
+      seenOptions.add(optionKey);
+      options.push({
+        key: optionKey,
+        label: optionLabel,
+        ...(option.pages.length ? { pages: [...option.pages].sort((a, b) => a - b) } : {}),
+        ...(option.check.length ? { check: option.check } : {}),
+        ...(option.fields.length ? { fields: option.fields } : {}),
+      });
+    }
+    out.push({
+      key,
+      label,
+      options,
+      defaultOption: options[Math.min(Math.max(0, draft.defaultIndex), options.length - 1)].key,
+    });
+  }
+  return { ok: true, choices: out };
 }
 
 function snapshotFields(fields: TemplateField[]) {

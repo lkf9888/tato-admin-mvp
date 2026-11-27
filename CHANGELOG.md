@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.94.0 - 2026-11-27
+
+### Contracts: pages can be moved and deleted, fields lassoed and detected, one template sent in versions, DocuSign templates imported
+
+Third and last batch bringing HostHub's e-signature updates into TATO.
+
+**Template editor:**
+- Each page has a header: drag it onto another page, or step it with ↑ ↓, or delete the page (when there is more than one). Every field travels with its page, fields on a deleted page go with it, and the send-time choices that name pages follow too (HostHub's left those pointing at the old numbers). The PDF is rewritten to a new file and switched in one transaction; contracts already sent keep the file they were frozen on. Refused while a contract sent before v1.92.0 is still out for signature, since those read the template live.
+- A palette type is armed by a click, and the next click on the page places the field there.
+- Fields can be lassoed on bare page, added with Shift/⌘-click, moved as a block, copied and pasted (⌘C/⌘V, onto another page keeping their layout) and deleted together; there are buttons for each as well.
+- "自动识别字段" reads the PDF's text and places a field after each short label ending in ":" with clear space behind it (`lib/contract-field-detect.ts`).
+
+**One template, several versions:** a template can have send-time choices (`lib/contract-choices.ts`): each option brings its own pages, ticks the boxes it names, and carries fields that go out only with it. They are edited in a new section of the editor; the send form shows one selector per choice, how many pages will go out, and the sender's blanks for exactly those pages. The envelope gets its own PDF of the kept pages.
+
+**DocuSign import** (on the new-template page): one or more DocuSign template exports (.json) are read in the browser, their documents merged, their tabs mapped to TATO fields (signature, initials, date signed, name, text, date, checkbox, radio), the role with a fixed email becoming the sender's fields, and DocuSign's envelope-ID stamp blanked. Uploaded through the normal template upload; the half-made template is removed if saving its fields fails.
+
+**Agent API:** `lib/contract-agent.ts` lists templates (roles, choices, sender fields) and contracts and previews or sends one through the page's own send code. The routes and the `contracts:send` token scope are added by the agent API in a separate release.
+
+Tests ported from HostHub: page edits, field selection, envelope snapshots and roles, DocuSign import, plus choice pages following a page change. No schema change.
+
 ## v1.93.0 - 2026-11-27
 
 ### Contracts: a signing page that works on a phone, blanks filled on the contract, decline and reminders

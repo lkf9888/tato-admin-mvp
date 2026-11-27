@@ -48,6 +48,9 @@ export default function SenderDocumentFill({
   missingIds,
   pageLabel,
   fillsHereLabel,
+  keptPages,
+  controlledIds,
+  controlledLabel = "",
 }: {
   pdfUrl: string;
   pageSizes: Array<{ page: number; width: number; height: number }>;
@@ -63,10 +66,24 @@ export default function SenderDocumentFill({
   pageLabel: (page: number) => string;
   /** Tooltip on another party's box: "<role> fills this in". */
   fillsHereLabel: (role: string) => string;
+  /**
+   * Template pages that go out once the send-time choices are applied, in
+   * order. Pages left out are not shown, and the label numbers a page by
+   * where it lands in the contract as sent, not where it sat in the template.
+   */
+  keptPages?: number[];
+  /** Boxes a send-time choice ticks: shown ticked or not, never editable. */
+  controlledIds?: Set<string>;
+  /** Tooltip suffix on such a box: "set by a choice". */
+  controlledLabel?: string;
 }) {
+  const kept = keptPages ? new Set(keptPages) : null;
   // Only pages with something on them: a 12-page agreement with blanks on
   // two pages should not make the sender scroll through ten.
-  const pages = [...new Set(fields.map((field) => field.page))].sort((a, b) => a - b);
+  const pages = [...new Set(fields.map((field) => field.page))]
+    .filter((page) => !kept || kept.has(page))
+    .sort((a, b) => a - b);
+  const sentPageNumber = (page: number) => (keptPages ? keptPages.indexOf(page) + 1 : page);
   const sizeOf = (page: number) =>
     pageSizes.find((size) => size.page === page) ?? { page, width: 612, height: 792 };
 
@@ -76,7 +93,7 @@ export default function SenderDocumentFill({
         const size = sizeOf(page);
         return (
           <div key={page} className="mx-auto max-w-[760px]">
-            <div className="mb-1 text-xs text-[var(--ink-soft)]">{pageLabel(page)}</div>
+            <div className="mb-1 text-xs text-[var(--ink-soft)]">{pageLabel(sentPageNumber(page))}</div>
             <div
               className="relative w-full overflow-hidden rounded-lg border border-[var(--line-strong)] bg-white"
               style={{ aspectRatio: `${size.width} / ${size.height}` }}
@@ -92,6 +109,8 @@ export default function SenderDocumentFill({
                       roleName={field.recipientIndex ? roleNames[field.recipientIndex] ?? "" : ""}
                       value={valueOf(field)}
                       missing={missingIds.has(field.id)}
+                      controlled={controlledIds?.has(field.id) ?? false}
+                      controlledLabel={controlledLabel}
                       fillsHereLabel={fillsHereLabel}
                       onChange={(next) => onChange(field, next)}
                     />
@@ -110,6 +129,8 @@ function FieldOverlay({
   roleName,
   value,
   missing,
+  controlled,
+  controlledLabel,
   fillsHereLabel,
   onChange,
 }: {
@@ -117,6 +138,8 @@ function FieldOverlay({
   roleName: string;
   value: FillValue;
   missing: boolean;
+  controlled: boolean;
+  controlledLabel: string;
   fillsHereLabel: (role: string) => string;
   onChange: (next: FillValue) => void;
 }) {
@@ -145,18 +168,22 @@ function FieldOverlay({
   }
 
   const ring = missing ? "ring-2 ring-red-500" : "";
+  const title = controlled && controlledLabel ? `${field.label} · ${controlledLabel}` : field.label;
 
   if (field.type === "CHECKBOX" || field.type === "RADIO") {
     return (
       <label
-        className={`absolute flex items-center justify-center rounded-sm bg-amber-200/60 ${ring}`}
+        className={`absolute flex items-center justify-center rounded-sm ${controlled ? "bg-[var(--surface-muted)]/70" : "bg-amber-200/60"} ${ring}`}
         style={style}
-        title={field.label}
+        title={title}
       >
         <input
           type={field.type === "RADIO" ? "radio" : "checkbox"}
-          aria-label={field.label}
+          aria-label={title}
           checked={value.checked === true}
+          // The choice made above decides this box; ticking it by hand
+          // would only be overwritten on send.
+          disabled={controlled}
           onChange={(event) => onChange({ checked: field.type === "RADIO" ? true : event.target.checked })}
         />
       </label>

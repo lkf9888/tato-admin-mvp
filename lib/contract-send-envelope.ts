@@ -297,13 +297,22 @@ function buildSenderValues(
     const record = item && typeof item === "object" ? (item as Record<string, unknown>) : null;
     if (record && typeof record.fieldId === "string") given.set(record.fieldId, record);
   }
+  // A choice that picks one option of a radio group decides the whole
+  // group: its other options are the choice's to leave unticked.
+  const controlledGroups = new Set(
+    fields.filter((f) => f.type === "RADIO" && controlledByChoice.has(f.id)).map((f) => f.groupName || f.id),
+  );
+  const controlled = new Set(controlledByChoice);
+  for (const field of fields) {
+    if (field.type === "RADIO" && controlledGroups.has(field.groupName || field.id)) controlled.add(field.id);
+  }
   const values: SubmittedValue[] = fields.map((field) => {
     const record = given.get(field.id);
     if (field.type === "CHECKBOX" || field.type === "RADIO") {
       // Not in the request: the field's default ("true" = ticked) stands. A
       // box a choice controls is the choice's to tick, whatever was sent.
       const asked = record ? record.checked === true : field.defaultValue === "true";
-      const checked = controlledByChoice.has(field.id) ? checkedByChoice.has(field.id) : asked;
+      const checked = controlled.has(field.id) ? checkedByChoice.has(field.id) : asked;
       return { fieldId: field.id, value: null, signature: null, checked };
     }
     // A value the form sent stands, even empty: the sender cleared the

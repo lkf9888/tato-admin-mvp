@@ -275,6 +275,117 @@ export const contractsMessages = {
 
       // Sender document fill
       fillsHere: (role: string) => `${role} fills this in`,
+
+      // Page header in the editor: reorder and delete pages
+      dragPageTitle: "Drag onto another page's header to move this page",
+      movePageUp: "Move this page up",
+      movePageDown: "Move this page down",
+      removePage: "Delete page",
+      movingPage: "Moving…",
+      removingPage: "Deleting…",
+      confirmRemovePage: (page: number) =>
+        `Delete page ${page}? Later pages move up one. This cannot be undone.`,
+      confirmRemovePageWithFields: (page: number, n: number) =>
+        `Delete page ${page}? The ${n} field(s) on it go with it, and later pages move up one. This cannot be undone.`,
+      confirmPageChangeUnsaved:
+        "There are unsaved field or choice changes. Changing the pages reloads the fields as saved, so these changes will be lost. Continue?",
+      pagesInFlight: (n: number | string) =>
+        `${n} contract(s) sent from this template are still waiting for signatures, so its pages cannot be deleted now. Wait until they are signed, or void them first.`,
+      reorderInFlight: (n: number | string) =>
+        `${n} contract(s) sent from this template are still waiting for signatures, so its pages cannot be reordered now. Wait until they are signed, or void them first.`,
+      lastPage: "A template has to keep at least one page.",
+      pageOutOfRange: "That page is no longer in the template. Reload the page and try again.",
+      templateChangedReload: "This template was changed in another window. Reload the page and try again.",
+      removePageFailed: (reason: string) => `Could not delete the page: ${reason}`,
+      movePageFailed: (reason: string) => `Could not move the page: ${reason}`,
+      unknownReason: "unknown reason",
+      pageRemoved: (page: number) => `Page ${page} deleted.`,
+      pageRemovedWithFields: (page: number, n: number) => `Page ${page} and its ${n} field(s) deleted.`,
+      pageMoved: (from: number, to: number) => `Page ${from} moved to position ${to}.`,
+
+      // Placing, selecting, copying and detecting fields
+      armTitle: "Click, then click the page where the field goes",
+      armedHint: (type: string) =>
+        `Click on the page where the ${type} should go. Click the button again or press Esc to cancel.`,
+      lassoHint:
+        "Drag on blank page to select several fields; Shift- or ⌘-click adds or removes one; ⌘C / ⌘V copy and paste; Delete removes.",
+      selectedCount: (n: number) => `${n} selected`,
+      copySelection: "Copy",
+      pasteTo: (page: number) => `Paste to page ${page}`,
+      clipboardCount: (n: number) => ` (${n})`,
+      deleteSelection: "Delete selected",
+      clearSelection: "Clear selection",
+      copiedFields: (n: number) => `Copied ${n} field(s).`,
+      pastedFields: (n: number, page: number) => `Pasted ${n} field(s) onto page ${page}.`,
+      deletedFields: (n: number) => `Deleted ${n} field(s). Save to keep this.`,
+      detectFields: "Detect fields",
+      detecting: "Detecting…",
+      detectTitle:
+        "Reads labels ending in “:” in the PDF and places a box in the space after each. Check them before saving.",
+      detectFound: (n: number) =>
+        `Found ${n} field(s) and placed them on the pages (not saved yet), all for signer 1.`,
+      detectNone: "No blanks to fill were found in this PDF.",
+      detectFailed: "Could not read the PDF to detect fields.",
+
+      // Send-time choices (template editor)
+      choicesHeading: "Send-time choices",
+      choicesIntro:
+        "One template can cover several versions: a different addendum page for each insurance plan, a different box ticked for each return option. Set the choices here and pick one when sending, instead of keeping a template per case.",
+      choicesKeyHint:
+        "Keys left empty are made up on save. Once saved, leave them alone: sent contracts record the key.",
+      choicesEmpty: "No choices. This template always goes out whole.",
+      addChoice: "+ Add a choice",
+      removeChoice: "Remove choice",
+      choiceLabel: "Choice",
+      choiceLabelPlaceholder: "e.g. Insurance plan",
+      choiceKey: "Key",
+      optionsHeading: "Options",
+      optionLabelPlaceholder: "e.g. Basic",
+      defaultOption: "Default",
+      removeOption: "Remove",
+      addOption: "+ Add an option",
+      optionPages: "Pages that go out only with this option",
+      optionChecks: "Boxes this option ticks",
+      noCheckable: "No saved checkbox or radio fields yet.",
+      optionFields: "Fields asked for only with this option",
+      fieldOnPage: (label: string, page: number) => `${label} · p.${page}`,
+      unsavedCheckable: "Fields added since the last save can be picked here once the fields are saved.",
+      saveChoices: "Save choices",
+      choicesSaved: "Choices saved.",
+      choicesSaveFailed: "Could not save the choices.",
+      choiceNeedLabel: "Every choice and every option needs a name.",
+      choiceInvalidKey: (label: string) =>
+        `The key for “${label}” may only use letters, digits, - and _, up to 40 characters.`,
+      choiceDuplicateKey: (key: string) => `The key “${key}” is used twice.`,
+      choiceNeedTwoOptions: (label: string) => `“${label}” needs at least two options.`,
+
+      // Send-time choices (send form)
+      sendChoicesHeading: "Version of this contract",
+      pagesOut: (n: number, total: number) => `${n} of ${total} pages go out`,
+      controlledByChoice: "set by the choice above",
+
+      // DocuSign import
+      docusignHeading: "Import from DocuSign",
+      docusignHint:
+        "Choose the template's .json download from DocuSign (pick several to merge them into one template). The PDF, signing roles and fields come across; check the fields afterwards.",
+      docusignFiles: "DocuSign .json files",
+      docusignFilesChosen: (n: number) => `${n} files chosen`,
+      docusignName: "Template name",
+      docusignNamePlaceholder: "Leave empty to use the name from DocuSign",
+      docusignButton: "Import",
+      docusignImporting: "Importing…",
+      docusignStepRead: "Reading the files",
+      docusignStepUpload: "Uploading the PDF",
+      docusignStepCreate: "Creating the template",
+      docusignStepFields: "Saving fields and roles",
+      docusignPickFiles: "Choose the DocuSign .json files first.",
+      docusignNoDocuments: "These files contain no document.",
+      docusignBadFile: (reason: string) => `A file could not be read: ${reason}`,
+      docusignFailed: (reason: string) => `DocuSign import failed: ${reason}`,
+      docusignSummary: (name: string, pages: number, fields: number, roles: number) =>
+        `Imported “${name}” from DocuSign: ${pages} pages, ${fields} fields, ${roles} signing roles.`,
+      docusignSkipped: (list: string) => `Not brought across: ${list}.`,
+      docusignUnnamed: (n: number) => `${n} field(s) still have a generic name; rename them in the field settings.`,
     },
   },
   zh: {
@@ -539,6 +650,109 @@ export const contractsMessages = {
 
       // Sender document fill
       fillsHere: (role: string) => `${role} 在这里填写`,
+
+      // 编辑器里每页的页头：调整页序、删页
+      dragPageTitle: "拖到另一页的页头上，就能把这一页移过去",
+      movePageUp: "这一页上移",
+      movePageDown: "这一页下移",
+      removePage: "删除此页",
+      movingPage: "移动中…",
+      removingPage: "删除中…",
+      confirmRemovePage: (page: number) => `确认删除第 ${page} 页？后面的页会往前移一页，这一步不能撤销。`,
+      confirmRemovePageWithFields: (page: number, n: number) =>
+        `确认删除第 ${page} 页？页上的 ${n} 个字段会一起删除，后面的页往前移一页，这一步不能撤销。`,
+      confirmPageChangeUnsaved: "还有没保存的字段或选项改动。调整页面后会按已保存的版本重新载入字段，这些改动会丢失。继续吗？",
+      pagesInFlight: (n: number | string) =>
+        `有 ${n} 份用这个模板发出的合同还在等待签署，现在不能删页。请等签完或先作废。`,
+      reorderInFlight: (n: number | string) =>
+        `有 ${n} 份用这个模板发出的合同还在等待签署，现在不能调整页序。请等签完或先作废。`,
+      lastPage: "模板至少要留一页。",
+      pageOutOfRange: "这一页已经不在模板里了，请刷新页面后再试。",
+      templateChangedReload: "这个模板刚在别的窗口里改过页面，请刷新页面后再试。",
+      removePageFailed: (reason: string) => `删除页面失败：${reason}`,
+      movePageFailed: (reason: string) => `调整页序失败：${reason}`,
+      unknownReason: "原因不明",
+      pageRemoved: (page: number) => `已删除第 ${page} 页。`,
+      pageRemovedWithFields: (page: number, n: number) => `已删除第 ${page} 页和页上的 ${n} 个字段。`,
+      pageMoved: (from: number, to: number) => `第 ${from} 页已移到第 ${to} 页的位置。`,
+
+      // 放置、框选、复制和自动识别字段
+      armTitle: "先点这里，再点页面上要放的位置",
+      armedHint: (type: string) => `点页面上要放的位置，就会在那里放一个「${type}」。再点一次按钮或按 Esc 取消。`,
+      lassoHint: "在页面空白处拖动可以框选多个字段；按住 Shift 或 ⌘ 点字段可以加选或取消；⌘C / ⌘V 复制粘贴，Delete 删除。",
+      selectedCount: (n: number) => `已选 ${n} 个`,
+      copySelection: "复制",
+      pasteTo: (page: number) => `粘贴到第 ${page} 页`,
+      clipboardCount: (n: number) => `（${n}）`,
+      deleteSelection: "删除所选",
+      clearSelection: "取消选择",
+      copiedFields: (n: number) => `已复制 ${n} 个字段。`,
+      pastedFields: (n: number, page: number) => `已粘贴 ${n} 个字段到第 ${page} 页。`,
+      deletedFields: (n: number) => `已删除 ${n} 个字段，保存后生效。`,
+      detectFields: "自动识别字段",
+      detecting: "识别中…",
+      detectTitle: "读取 PDF 里以冒号结尾的标签，在后面的空白处放上字段。保存前请检查一遍。",
+      detectFound: (n: number) => `识别出 ${n} 个字段，已放到页面上（还没保存），都先给第 1 位签署人。`,
+      detectNone: "这份 PDF 里没有识别出要填写的空白。",
+      detectFailed: "读取 PDF 失败，没能识别字段。",
+
+      // 发送时的选项（模板编辑器）
+      choicesHeading: "发送时的选项",
+      choicesIntro:
+        "一份模板可以有几个版本：不同保险方案带不同的附件页，不同还车方式勾不同的框。在这里设好选项，发送时选一下就行，不用每种情况各做一份模板。",
+      choicesKeyHint: "代号留空会在保存时自动生成。保存后别再改，已发出的合同记录的是代号。",
+      choicesEmpty: "还没有选项，这份模板每次都整份发出。",
+      addChoice: "+ 添加选项",
+      removeChoice: "删除这个选项",
+      choiceLabel: "选项名称",
+      choiceLabelPlaceholder: "例如 保险方案",
+      choiceKey: "代号",
+      optionsHeading: "可选项",
+      optionLabelPlaceholder: "例如 基础险",
+      defaultOption: "默认",
+      removeOption: "删除",
+      addOption: "+ 添加可选项",
+      optionPages: "只在选这一项时才发出的页",
+      optionChecks: "选这一项时自动勾上的框",
+      noCheckable: "还没有已保存的勾选框或单选项。",
+      optionFields: "只在选这一项时才要填的字段",
+      fieldOnPage: (label: string, page: number) => `${label} · 第 ${page} 页`,
+      unsavedCheckable: "新加的字段要先保存，才能在这里选。",
+      saveChoices: "保存选项",
+      choicesSaved: "选项已保存。",
+      choicesSaveFailed: "保存选项失败。",
+      choiceNeedLabel: "每个选项和可选项都要有名称。",
+      choiceInvalidKey: (label: string) => `「${label}」的代号只能用英文字母、数字、- 和 _，最多 40 个字符。`,
+      choiceDuplicateKey: (key: string) => `代号「${key}」重复了。`,
+      choiceNeedTwoOptions: (label: string) => `「${label}」至少要有两个可选项。`,
+
+      // 发送时的选项（发送表单）
+      sendChoicesHeading: "这次发送的版本",
+      pagesOut: (n: number, total: number) => `发出 ${n} / ${total} 页`,
+      controlledByChoice: "由上面的选项决定",
+
+      // 从 DocuSign 导入
+      docusignHeading: "从 DocuSign 导入",
+      docusignHint:
+        "选择从 DocuSign 下载的模板 .json 文件（可以多选，会合并成一份模板）。PDF、签署角色和字段都会带过来，导入后再检查一遍字段。",
+      docusignFiles: "DocuSign .json 文件",
+      docusignFilesChosen: (n: number) => `已选 ${n} 个文件`,
+      docusignName: "模板名称",
+      docusignNamePlaceholder: "留空就用 DocuSign 里的名称",
+      docusignButton: "导入",
+      docusignImporting: "导入中…",
+      docusignStepRead: "读取文件",
+      docusignStepUpload: "上传 PDF",
+      docusignStepCreate: "创建模板",
+      docusignStepFields: "保存字段和签署角色",
+      docusignPickFiles: "请先选择 DocuSign 的 .json 文件。",
+      docusignNoDocuments: "这些文件里没有文档。",
+      docusignBadFile: (reason: string) => `有文件读不了：${reason}`,
+      docusignFailed: (reason: string) => `DocuSign 导入失败：${reason}`,
+      docusignSummary: (name: string, pages: number, fields: number, roles: number) =>
+        `已从 DocuSign 导入「${name}」：${pages} 页、${fields} 个字段、${roles} 个签署角色。`,
+      docusignSkipped: (list: string) => `没有带过来的：${list}。`,
+      docusignUnnamed: (n: number) => `有 ${n} 个字段还是通用名称，可以在字段设置里改名。`,
     },
   },
 } as const;

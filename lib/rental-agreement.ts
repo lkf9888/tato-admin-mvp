@@ -1,9 +1,9 @@
 import "server-only";
 
-import { createHash, randomBytes } from "crypto";
+import { createHash, randomBytes, randomUUID } from "crypto";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
-import type { ContractFieldType } from "@prisma/client";
+import type { ContractFieldType, Prisma } from "@prisma/client";
 
 import type { BookingPolicy } from "@/lib/booking-policy";
 import { logActivity } from "@/lib/orders";
@@ -21,6 +21,7 @@ import {
 } from "@/lib/rental-agreement-text";
 import { formatBookingMoment, utcToZonedDate, utcToZonedTime } from "@/lib/booking-time";
 import { completeRecipientSigning } from "@/lib/contract-completion";
+import { buildEnvelopeSnapshot } from "@/lib/contract-send";
 import { sendContractSigningEmail } from "@/lib/contract-email";
 import { getWorkspaceAgreementClauses } from "@/lib/rental-agreement-clauses";
 import { getWorkspaceSender } from "@/lib/site-sender";
@@ -315,17 +316,34 @@ export async function createRentalAgreementEnvelope(input: {
     const brandName =
       input.brandName?.trim() || site?.brandName?.trim() || null;
 
+    // The renter signs this document as it is today, whatever later happens
+    // to the template (v1.92.0): its own field list, its own file.
+    const envelopeId = randomUUID();
+    const snapshot = await buildEnvelopeSnapshot({
+      envelopeId,
+      template,
+      selections: null,
+      omittedRoles: new Set(),
+    });
+
     const envelope = await prisma.contractEnvelope.create({
       data: {
+        id: envelopeId,
         workspaceId: input.workspaceId,
         templateId: template.id,
+        pdfUrl: snapshot.pdfUrl,
+        pdfPathname: snapshot.pdfPathname,
+        pageCount: snapshot.pageCount,
+        pageSizes: (snapshot.pageSizes ?? undefined) as Prisma.InputJsonValue | undefined,
+        fieldsSnapshot: snapshot.fields as unknown as Prisma.InputJsonValue,
+        choiceSelections: snapshot.selections,
         orderId: input.orderId,
         title: `${RENTAL_AGREEMENT_TEMPLATE_NAME} — ${input.renterName}`,
         status: "SENT",
         sentAt: new Date(),
         recipients: {
           create: [
-            { name: input.renterName, email: to, signingOrder: 1, token: randomToken() },
+            { name: input.renterName, email: to, signingOrder: 1, roleIndex: 1, token: randomToken() },
           ],
         },
       },
@@ -357,14 +375,20 @@ export async function createRentalAgreementEnvelope(input: {
         event: "CREATED",
         metadata: { reason: "direct_booking_presigned" },
       });
-      const signatureField = template.fields.find(
-        (field) => field.type === "SIGNATURE" && field.recipientIndex == null,
+      // The renter's own boxes: no role (as generated) or role 1 -- which
+      // is what the template editor writes for "no role" once an operator
+      // saves the template. Looking for null alone stopped every edited
+      // template from taking the signature captured at checkout.
+      const renterRole = (field: { recipientIndex: number | null }) =>
+        (field.recipientIndex ?? 1) === 1;
+      const signatureField = snapshot.fields.find(
+        (field) => field.type === "SIGNATURE" && renterRole(field),
       );
-      const dateField = template.fields.find(
-        (field) => field.type === "DATE" && field.recipientIndex == null,
+      const dateField = snapshot.fields.find(
+        (field) => field.type === "DATE" && renterRole(field),
       );
       if (signatureField) {
-        await completeRecipientSigning({
+        const signing = await completeRecipientSigning({
           recipientId: recipient.id,
           values: [
             {
@@ -391,13 +415,34 @@ export async function createRentalAgreementEnvelope(input: {
             signedAt: input.presigned.signedAt.toISOString(),
           },
         });
+        // The signature is stored either way. When the document could not
+        // be made just now, it is made the next time the contracts page or
+        // the signing link is opened, and the renter's copy is mailed then.
+        const pdfPending = !signing.completed && "pdfPending" in signing;
+        if (!signing.completed && ("closed" in signing || "alreadySigned" in signing)) {
+          // Voided (or already signed) before the signature landed: nothing
+          // was stored by this call, so it is not recorded as signed.
+          await logActivity({
+            workspaceId: input.workspaceId,
+            actor: "direct-booking",
+            action: "rental_agreement_send_failed",
+            entityType: "ContractEnvelope",
+            entityId: envelope.id,
+            metadata: { orderId: input.orderId, reason: "closed" in signing ? "envelope_closed" : "already_signed" },
+          });
+          return envelope;
+        }
         await logActivity({
           workspaceId: input.workspaceId,
           actor: "direct-booking",
-          action: "rental_agreement_signed_at_booking",
+          action: pdfPending ? "rental_agreement_signed_pdf_pending" : "rental_agreement_signed_at_booking",
           entityType: "ContractEnvelope",
           entityId: envelope.id,
-          metadata: { orderId: input.orderId, to },
+          metadata: {
+            orderId: input.orderId,
+            to,
+            ...(pdfPending ? { error: (signing as { error: string }).error } : {}),
+          },
         });
         return envelope;
       }

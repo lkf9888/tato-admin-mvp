@@ -1,19 +1,25 @@
-import { randomBytes } from "crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 
 import { requireCurrentAdminContext } from "@/lib/auth";
-import { sendContractSigningEmail } from "@/lib/contract-email";
-import { writeContractAuditLog } from "@/lib/contract-signing";
+import { healStuckEnvelopes } from "@/lib/contract-finalize";
+import { sendEnvelope } from "@/lib/contract-send-envelope";
 import { prisma } from "@/lib/prisma";
-import { getWorkspaceSender } from "@/lib/site-sender";
 
-type RecipientInput = {
-  name: string;
-  email: string;
-};
+// Repairing a stuck envelope regenerates its PDF, far more work than a
+// plain listing.
+export const runtime = "nodejs";
+export const maxDuration = 300;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const { workspace } = await requireCurrentAdminContext();
+
+  // Repair envelopes whose PDF failed after the last signature, before
+  // listing them, so they read as completed.
+  await healStuckEnvelopes(workspace.id, {
+    publicBase: getPublicBase(req),
+    req,
+    defer: (task) => after(task),
+  });
 
   const envelopes = await prisma.contractEnvelope.findMany({
     where: { workspaceId: workspace.id },
@@ -33,138 +39,25 @@ export async function GET() {
       recipients: { orderBy: { signingOrder: "asc" } },
     },
   });
+
   return NextResponse.json({ envelopes: envelopes.map(serializeEnvelope) });
 }
 
 export async function POST(req: NextRequest) {
   const { workspace, user } = await requireCurrentAdminContext();
   const body = await req.json().catch(() => null);
-  const templateId = clean(body?.templateId);
-  const title = clean(body?.title);
-  const submittedRecipients = parseRecipients(body?.recipients);
-  if (!templateId || !title) {
-    return NextResponse.json(
-      { error: "Template and title are required." },
-      { status: 400 },
-    );
-  }
-
-  const template = await prisma.contractTemplate.findFirst({
-    where: { id: templateId, workspaceId: workspace.id, active: true },
-    include: {
-      fields: true,
-      recipients: { orderBy: { signingOrder: "asc" } },
-    },
-  });
-  if (!template) return NextResponse.json({ error: "Template not found." }, { status: 404 });
-  if (template.fields.length === 0) {
-    return NextResponse.json(
-      { error: "Add at least one signing field before sending." },
-      { status: 400 },
-    );
-  }
-  const recipients = submittedRecipients.length
-    ? submittedRecipients
-    : template.recipients.map((recipient) => ({
-        name: recipient.name,
-        email: recipient.email,
-      }));
-  if (recipients.length === 0) {
-    return NextResponse.json(
-      { error: "At least one recipient is required." },
-      { status: 400 },
-    );
-  }
-
-  const orderId = clean(body?.orderId) || clean(body?.bookingId);
-  if (orderId) {
-    const order = await prisma.order.findFirst({
-      where: { id: orderId, workspaceId: workspace.id, isArchived: false },
-      select: { id: true },
-    });
-    if (!order) return NextResponse.json({ error: "Order not found." }, { status: 404 });
-  }
-
-  const publicBase = getPublicBase(req);
-  const expiresAt = toExpiry(body?.expiresInDays);
-
-  const envelope = await prisma.contractEnvelope.create({
-    data: {
-      workspaceId: workspace.id,
-      templateId,
-      orderId,
-      title,
-      message: clean(body?.message),
-      status: "SENT",
-      sentAt: new Date(),
-      expiresAt,
-      recipients: {
-        create: recipients.map((recipient, index) => ({
-          name: recipient.name,
-          email: recipient.email,
-          signingOrder: index + 1,
-          token: randomToken(),
-        })),
-      },
-    },
-    include: {
-      template: { select: { id: true, name: true } },
-      recipients: { orderBy: { signingOrder: "asc" } },
-      order: {
-        select: {
-          id: true,
-          renterName: true,
-          pickupDatetime: true,
-          returnDatetime: true,
-          vehicle: { select: { plateNumber: true, nickname: true } },
-        },
-      },
-    },
-  });
-  await writeContractAuditLog({
+  const result = await sendEnvelope({
     workspaceId: workspace.id,
-    envelopeId: envelope.id,
-    event: "CREATED",
+    senderName: user.name,
+    body,
+    publicBase: getPublicBase(req),
     req,
   });
-  await writeContractAuditLog({
-    workspaceId: workspace.id,
-    envelopeId: envelope.id,
-    event: "SENT",
-    req,
-    metadata: { recipientCount: envelope.recipients.length },
+  if (!result.ok) return NextResponse.json(result.body, { status: result.status });
+  return NextResponse.json({
+    envelope: serializeEnvelope(result.envelope),
+    emailFailures: result.emailFailures,
   });
-
-  const emailFailures: { email: string; error: string }[] = [];
-  const firstRecipient = envelope.recipients[0];
-  if (firstRecipient) {
-    const signingUrl = `${publicBase}/sign/${firstRecipient.token}`;
-    const result = await sendContractSigningEmail({
-      to: firstRecipient.email,
-      recipientName: firstRecipient.name,
-      contractTitle: envelope.title,
-      senderName: user.name,
-      signingUrl,
-      message: envelope.message,
-      from: await getWorkspaceSender(workspace.id),
-    });
-    if (!result.ok) {
-      emailFailures.push({
-        email: firstRecipient.email,
-        error: result.error || result.status,
-      });
-      await writeContractAuditLog({
-        workspaceId: workspace.id,
-        envelopeId: envelope.id,
-        recipientId: firstRecipient.id,
-        event: "EMAIL_FAILED",
-        req,
-        metadata: result,
-      });
-    }
-  }
-
-  return NextResponse.json({ envelope: serializeEnvelope(envelope), emailFailures });
 }
 
 function serializeEnvelope<T extends {
@@ -192,34 +85,6 @@ function serializeEnvelope<T extends {
         }
       : null,
   };
-}
-
-function parseRecipients(value: unknown): RecipientInput[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((item) => {
-      const record = typeof item === "object" && item ? item as Record<string, unknown> : {};
-      return { name: clean(record.name) || "", email: clean(record.email) || "" };
-    })
-    .filter((item) => item.name && isEmail(item.email));
-}
-
-function clean(value: unknown) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function isEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
-
-function randomToken() {
-  return randomBytes(24).toString("base64url");
-}
-
-function toExpiry(value: unknown) {
-  const days = Number(value);
-  if (!Number.isFinite(days) || days <= 0) return null;
-  return new Date(Date.now() + Math.min(days, 365) * 24 * 60 * 60 * 1000);
 }
 
 function getPublicBase(req: NextRequest) {

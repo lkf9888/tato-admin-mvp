@@ -10,15 +10,44 @@ import {
   renderUploadedContractDocumentPdf,
   uploadGeneratedTemplatePdf,
 } from "@/lib/contract-documents";
+import { parseChoices } from "@/lib/contract-choices";
+import { SENDER_KINDS, SENDER_ROLE, type ContractFieldKind } from "@/lib/contract-envelope";
 import { DOCUMENT_EDIT_BLOCKING_STATUSES, planFieldEdit } from "@/lib/contract-template-edit";
 import { prisma } from "@/lib/prisma";
 import { resolveUploadPathWithin } from "@/lib/uploads";
 
+// Rendering a Word document or merging an appended PDF rewrites the whole
+// file; a long agreement needs more than a platform default.
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 type Params = Promise<{ id: string }>;
 
-const FIELD_TYPES = new Set(["SIGNATURE", "TEXT", "DATE", "CHECKBOX", "REDACTION"]);
+const FIELD_TYPES = new Set([
+  "SIGNATURE",
+  "TEXT",
+  "DATE",
+  "CHECKBOX",
+  "REDACTION",
+  "INITIALS",
+  "DATE_SIGNED",
+  "FULL_NAME",
+  "RADIO",
+]);
+
+/**
+ * Envelopes an edit can still reach: sent before v1.92.0 (no snapshot of
+ * their own, so they read this template live) and not finished yet. Every
+ * envelope sent since carries its own document and field list.
+ */
+function liveEnvelopeWhere(workspaceId: string, templateId: string) {
+  return {
+    workspaceId,
+    templateId,
+    pdfPathname: null,
+    status: { in: [...DOCUMENT_EDIT_BLOCKING_STATUSES] },
+  };
+}
 
 export async function GET(
   _req: NextRequest,
@@ -59,24 +88,33 @@ export async function PATCH(
       sourceType: true,
       workspaceId: true,
       pdfPathname: true,
-      fields: {
-        select: {
-          id: true,
-          type: true,
-          // What each field holds. ContractFieldValue cascades off its
-          // field, so deleting a field deletes what was signed into it.
-          _count: { select: { values: true } },
-        },
-      },
+      fields: { select: { id: true, type: true } },
     },
   });
   if (!template) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  // What each field holds for a contract still reading this template live.
+  // Those are the only values an edit can still break; every other envelope
+  // has its own copy of the fields it was signed on.
+  const liveValueCounts = await prisma.contractFieldValue.groupBy({
+    by: ["fieldId"],
+    where: {
+      fieldId: { in: template.fields.map((field) => field.id) },
+      envelope: liveEnvelopeWhere(workspace.id, id),
+    },
+    _count: { _all: true },
+  });
+  const valueCountByField = new Map(liveValueCounts.map((row) => [row.fieldId, row._count._all]));
 
   const body = await req.json().catch(() => null);
   const fields = Array.isArray(body?.fields) ? (body.fields as Array<{ id?: unknown; type?: unknown }>) : null;
   const plan = fields
     ? planFieldEdit(
-        template.fields.map((field) => ({ id: field.id, type: field.type, valueCount: field._count.values })),
+        template.fields.map((field) => ({
+          id: field.id,
+          type: field.type,
+          valueCount: valueCountByField.get(field.id) ?? 0,
+        })),
         fields,
       )
     : null;
@@ -95,6 +133,8 @@ export async function PATCH(
     );
   }
   const recipients = Array.isArray(body?.recipients) ? parseTemplateRecipients(body.recipients) : null;
+  // Choices are validated against the document as it will be after this save.
+  const choicesInput = body?.choices === null ? [] : Array.isArray(body?.choices) ? body.choices : undefined;
   const updateData: {
     name?: string;
     description?: string | null;
@@ -113,6 +153,7 @@ export async function PATCH(
     sourceFilename?: string | null;
     sourceContentType?: string | null;
     sourceSize?: number | null;
+    choices?: Prisma.InputJsonValue;
   } = {};
   const baseUrl = getPublicBase(req);
 
@@ -131,7 +172,7 @@ export async function PATCH(
     (body?.appendDocument != null && typeof body.appendDocument === "object");
   if (replacesDocument) {
     const inFlight = await prisma.contractEnvelope.count({
-      where: { templateId: id, status: { in: [...DOCUMENT_EDIT_BLOCKING_STATUSES] } },
+      where: liveEnvelopeWhere(workspace.id, id),
     });
     if (inFlight > 0) {
       return NextResponse.json(
@@ -217,14 +258,28 @@ export async function PATCH(
         if (plan.deleteIds.length) {
           await tx.contractTemplateField.deleteMany({ where: { templateId: id, id: { in: plan.deleteIds } } });
         }
+        // Only rows that changed are written, and new rows go in one
+        // statement: an imported agreement can carry ~170 fields, and one
+        // round trip each ran past the transaction's time limit.
+        const current = new Map(
+          (await tx.contractTemplateField.findMany({ where: { templateId: id } })).map((row) => [row.id, row]),
+        );
+        const creates: ReturnType<typeof normalizeField>[] = [];
         for (const [index, field] of fields.entries()) {
           const data = normalizeField(field, id, pageCount, index);
           if (typeof field.id === "string" && updateIds.has(field.id)) {
-            await tx.contractTemplateField.update({ where: { id: field.id }, data });
+            const { templateId, ...rest } = data;
+            void templateId;
+            const before = current.get(field.id);
+            const changed =
+              !before ||
+              (Object.keys(rest) as Array<keyof typeof rest>).some((key) => before[key] !== rest[key]);
+            if (changed) await tx.contractTemplateField.update({ where: { id: field.id }, data: rest });
           } else {
-            await tx.contractTemplateField.create({ data });
+            creates.push(data);
           }
         }
+        if (creates.length) await tx.contractTemplateField.createMany({ data: creates });
       }
       if (recipients) {
         await tx.contractTemplateRecipient.deleteMany({ where: { templateId: id } });
@@ -235,9 +290,19 @@ export async function PATCH(
               name: recipient.name,
               email: recipient.email,
               signingOrder: index + 1,
+              optional: recipient.optional,
             })),
           });
         }
+      }
+      if (choicesInput !== undefined) {
+        const fieldIds = new Set(
+          (await tx.contractTemplateField.findMany({ where: { templateId: id }, select: { id: true } })).map((f) => f.id),
+        );
+        updateData.choices = parseChoices(choicesInput, {
+          pageCount: updateData.pageCount ?? template.pageCount,
+          fieldIds,
+        }) as unknown as Prisma.InputJsonValue;
       }
       return tx.contractTemplate.update({
         where: { id },
@@ -247,7 +312,7 @@ export async function PATCH(
           recipients: { orderBy: { signingOrder: "asc" } },
         },
       });
-    });
+    }, { timeout: 60_000, maxWait: 10_000 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to save template." },
@@ -300,10 +365,16 @@ function normalizeField(
   const page = clampInt(record.page, 1, pageCount);
   return {
     templateId,
-    type: type as "SIGNATURE" | "TEXT" | "DATE" | "CHECKBOX" | "REDACTION",
+    type: type as ContractFieldKind,
     label,
-    required: type === "REDACTION" || type === "CHECKBOX" ? false : record.required !== false,
-    recipientIndex: type === "REDACTION" ? null : toOptionalPositiveInt(record.recipientIndex) ?? 1,
+    // Derived values are always filled; a redaction is nobody's to fill.
+    required:
+      type === "REDACTION" || type === "DATE_SIGNED" || type === "FULL_NAME"
+        ? false
+        : type === "CHECKBOX"
+          ? record.required === true
+          : record.required !== false,
+    recipientIndex: type === "REDACTION" ? null : recipientIndexFor(type, record.recipientIndex),
     page,
     x: clampNumber(record.x, 0, 0.98),
     y: clampNumber(record.y, 0, 0.98),
@@ -313,7 +384,22 @@ function normalizeField(
     defaultValue: clean(record.defaultValue),
     fontSize: toOptionalNumber(record.fontSize),
     sortOrder: index,
+    groupName: type === "RADIO" ? clean(record.groupName)?.slice(0, 60) ?? `group-${index + 1}` : null,
+    optionValue: type === "RADIO" ? clean(record.optionValue)?.slice(0, 120) ?? label : null,
   };
+}
+
+/**
+ * Which role fills a field. 0 is the sender (filled in the send dialog), and
+ * only fields the sender can type or tick may be theirs: a signature box
+ * belongs to someone who signs.
+ */
+function recipientIndexFor(type: string, raw: unknown) {
+  // Only an explicit 0 is the sender: Number(null) is 0 too, and a field
+  // with no role (the direct-booking agreement's renter boxes) is signer 1.
+  const explicitSender = raw === SENDER_ROLE || raw === String(SENDER_ROLE);
+  if (explicitSender && SENDER_KINDS.has(type as ContractFieldKind)) return SENDER_ROLE;
+  return toOptionalPositiveInt(raw) ?? 1;
 }
 
 function clean(value: unknown) {
@@ -327,9 +413,14 @@ function parseTemplateRecipients(value: unknown[]) {
       return {
         name: clean(record.name) || "",
         email: clean(record.email) || "",
+        optional: record.optional === true,
       };
     })
-    .filter((item) => item.name && isEmail(item.email))
+    // A template row is a ROLE ("车主", "租客"), not a person: the name is
+    // required, the email is an optional default filled in at send time. It
+    // used to demand a valid address, which meant inventing a fake signer
+    // just to define a slot for the field editor.
+    .filter((item) => item.name && (!item.email || isEmail(item.email)))
     .slice(0, 20);
 }
 

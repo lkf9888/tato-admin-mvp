@@ -54,6 +54,8 @@ type TemplateRecipient = {
   name: string;
   email: string;
   signingOrder: number;
+  /** The sender may leave this role out when sending. */
+  optional?: boolean;
 };
 
 type Envelope = {
@@ -93,7 +95,10 @@ type BookingOption = {
 };
 
 type PageSize = { page: number; width: number; height: number };
-type DraftRecipient = { name: string; email: string };
+/** A template role: "车主" / "租客". The email is an optional default. */
+type DraftRecipient = { name: string; email: string; optional?: boolean };
+/** A person filling a role in the send form; `include` is false for an optional role left out. */
+type SendRecipient = { name: string; email: string; include: boolean };
 type ContractMode = "manage" | "create" | "edit";
 type TextPreset = {
   id: string;
@@ -269,14 +274,16 @@ export default function ContractsClient({
   const [sendTitle, setSendTitle] = useState("");
   const [sendMessage, setSendMessage] = useState("");
   const [sendBookingId, setSendBookingId] = useState("");
-  const [recipients, setRecipients] = useState<DraftRecipient[]>([
-    { name: "", email: "" },
+  const [recipients, setRecipients] = useState<SendRecipient[]>([
+    { name: "", email: "", include: true },
   ]);
+  const [bulkRecipientIndex, setBulkRecipientIndex] = useState(1);
   const [templateRecipients, setTemplateRecipients] = useState<DraftRecipient[]>(
     initialTemplates[0]?.recipients?.length
-      ? initialTemplates[0].recipients.map((recipient) => ({
+      ? initialTemplates[0].recipients.map((recipient: TemplateRecipient) => ({
           name: recipient.name,
           email: recipient.email,
+          optional: recipient.optional === true,
         }))
       : [{ name: "", email: "" }],
   );
@@ -292,9 +299,10 @@ export default function ContractsClient({
   const [savedRecipientsSnapshot, setSavedRecipientsSnapshot] = useState(() =>
     snapshotRecipients(
       initialTemplates[0]?.recipients?.length
-        ? initialTemplates[0].recipients.map((recipient) => ({
+        ? initialTemplates[0].recipients.map((recipient: TemplateRecipient) => ({
             name: recipient.name,
             email: recipient.email,
+            optional: recipient.optional === true,
           }))
         : [{ name: "", email: "" }],
     ),
@@ -305,6 +313,10 @@ export default function ContractsClient({
   const [pendingNavigationHref, setPendingNavigationHref] = useState<string | null>(null);
   const [savingBeforeLeave, setSavingBeforeLeave] = useState(false);
 
+  const sendTemplate = useMemo(
+    () => templates.find((template) => template.id === sendTemplateId) ?? null,
+    [templates, sendTemplateId],
+  );
   const selectedTemplate = useMemo(
     () => templates.find((template) => template.id === selectedTemplateId) || null,
     [selectedTemplateId, templates],
@@ -442,9 +454,10 @@ export default function ContractsClient({
   function syncSavedTemplateSnapshots(template: Template | null, recipientsOverride?: DraftRecipient[]) {
     const nextRecipients = recipientsOverride || (
       template?.recipients?.length
-        ? template.recipients.map((recipient) => ({
+        ? template.recipients.map((recipient: TemplateRecipient) => ({
             name: recipient.name,
             email: recipient.email,
+            optional: recipient.optional === true,
           }))
         : [{ name: "", email: "" }]
     );
@@ -493,6 +506,7 @@ export default function ContractsClient({
         ? data.template.recipients.map((recipient: TemplateRecipient) => ({
             name: recipient.name,
             email: recipient.email,
+            optional: recipient.optional === true,
           }))
         : templateRecipients;
       setTemplates((prev) => [data.template, ...prev]);
@@ -529,9 +543,10 @@ export default function ContractsClient({
       if (selectedTemplateId === template.id) {
         const next = nextTemplates[0] || null;
         const nextRecipients = next?.recipients?.length
-          ? next.recipients.map((recipient) => ({
+          ? next.recipients.map((recipient: TemplateRecipient) => ({
               name: recipient.name,
               email: recipient.email,
+              optional: recipient.optional === true,
             }))
           : [{ name: "", email: "" }];
         setSelectedTemplateId(next?.id || "");
@@ -718,6 +733,28 @@ export default function ContractsClient({
     setSelectedFieldId(id);
   }
 
+  /**
+   * Point a whole group of fields at one role. A two-party agreement is
+   * usually laid out in two columns -- operator left, renter right -- so
+   * "everything on the right half of this page is the renter's" does in one
+   * click what was two dozen.
+   */
+  function bulkAssignRecipient(
+    scope: "page-left" | "page-right" | "page" | "all",
+    recipientIndex: number,
+  ) {
+    setFields((prev) =>
+      prev.map((field) => {
+        // Redactions cover the page for everyone; they have no signer.
+        if (field.type === "REDACTION") return field;
+        if (scope !== "all" && field.page !== validFieldInsertPage) return field;
+        if (scope === "page-left" && field.x + field.width / 2 >= 0.5) return field;
+        if (scope === "page-right" && field.x + field.width / 2 < 0.5) return field;
+        return { ...field, recipientIndex };
+      }),
+    );
+  }
+
   function duplicateField(id: string) {
     const source = fields.find((field) => field.id === id);
     if (!source) return;
@@ -763,6 +800,7 @@ export default function ContractsClient({
           ? data.template.recipients.map((recipient: TemplateRecipient) => ({
               name: recipient.name,
               email: recipient.email,
+              optional: recipient.optional === true,
             }))
           : [{ name: "", email: "" }];
       setTemplateRecipients(nextRecipients);
@@ -829,11 +867,25 @@ export default function ContractsClient({
   }
 
   async function sendEnvelope() {
-    const cleanedRecipients = recipients
-      .map((item) => ({ name: item.name.trim(), email: item.email.trim() }))
-      .filter((item) => item.name && item.email);
-    if (!sendTemplateId || !sendTitle.trim() || cleanedRecipients.length === 0) {
-      setError("请选择模板，并填写标题和至少一个租客。");
+    const roles = sendTemplate?.recipients ?? [];
+    // Each row is a role's slot: its number goes with it, so leaving an
+    // optional role out never shifts the next person onto its fields.
+    const cleanedRecipients = recipients.map((item, index) => ({
+      roleIndex: roles.length ? index + 1 : null,
+      name: item.name.trim(),
+      email: item.email.trim(),
+      skip: Boolean(roles[index]?.optional) && (!item.include || (!item.name.trim() && !item.email.trim())),
+    }));
+    const missingRole = cleanedRecipients.find(
+      (item) => !item.skip && (!item.name || !isDraftEmail(item.email)),
+    );
+    if (!sendTemplateId || !sendTitle.trim()) {
+      setError("请选择模板，并填写标题。");
+      return;
+    }
+    if (roles.length ? missingRole : cleanedRecipients.every((item) => !item.name || !isDraftEmail(item.email))) {
+      const roleName = missingRole?.roleIndex ? roles[missingRole.roleIndex - 1]?.name : null;
+      setError(roleName ? `请填写「${roleName}」的姓名和有效 email。` : "请至少填写一位签署人的姓名和有效 email。");
       return;
     }
     setBusy("send");
@@ -848,7 +900,9 @@ export default function ContractsClient({
           title: sendTitle,
           message: sendMessage,
           orderId: sendBookingId || null,
-          recipients: cleanedRecipients,
+          recipients: roles.length
+            ? cleanedRecipients
+            : cleanedRecipients.filter((item) => item.name && isDraftEmail(item.email)),
         }),
       });
       const data = await readJsonResponse<{ envelope: Envelope; emailFailures?: unknown[]; error?: string }>(res);
@@ -856,7 +910,7 @@ export default function ContractsClient({
       setEnvelopes((prev) => [data.envelope, ...prev]);
       setSendTitle("");
       setSendMessage("");
-      setRecipients([{ name: "", email: "" }]);
+      setRecipients(sendTemplate ? recipientsForTemplate(sendTemplate, null) : [{ name: "", email: "", include: true }]);
       setNotice(
         data.emailFailures?.length
           ? `已创建，但 ${data.emailFailures.length} 个邮件发送失败。`
@@ -917,20 +971,25 @@ export default function ContractsClient({
     setSendTitle(
       `${booking.property.nickname || booking.property.name} · ${booking.guestName || "Guest"} rental contract`,
     );
-    if (booking.guestName || booking.guestEmail) {
-      setRecipients([{ name: booking.guestName || "", email: booking.guestEmail || "" }]);
-    }
+    // The renter goes to the role nobody preset an address for (the
+    // renter's), not blindly to signer 1 -- which is often the operator.
+    setRecipients((current) => applyBookingGuest(current, sendTemplate, booking));
   }
 
   function selectSendTemplate(templateId: string) {
     setSendTemplateId(templateId);
     const template = templates.find((item) => item.id === templateId);
-    if (template?.recipients?.length) {
-      setRecipients(template.recipients.map((recipient) => ({
-        name: recipient.name,
-        email: recipient.email,
-      })));
+    if (!template?.recipients?.length) {
+      setRecipients((current) =>
+        current.length ? current.map((row) => ({ ...row, include: true })) : [{ name: "", email: "", include: true }],
+      );
+      return;
     }
+    // The template decides HOW MANY signers there are and what they are
+    // called. Rows are rebuilt from the roles' defaults and the order's
+    // renter, so a renter typed into slot 1 cannot end up in the operator's role.
+    const booking = bookings.find((item) => item.id === sendBookingId) ?? null;
+    setRecipients(recipientsForTemplate(template, booking));
   }
 
   if (mode === "manage") {
@@ -992,17 +1051,10 @@ export default function ContractsClient({
         <section className="card p-4">
           <h2 className="text-lg font-semibold">发送给租客签署</h2>
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            {/* The order comes first because it fills in the rest: the
+                renter, the title, and where the signed PDF is filed. */}
             <label className="block text-sm">
-              <span className="font-medium">选择模板</span>
-              <select className="input mt-1" value={sendTemplateId} onChange={(e) => selectSendTemplate(e.target.value)}>
-                <option value="">选择模板</option>
-                {templates.map((template) => (
-                  <option key={template.id} value={template.id}>{template.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block text-sm">
-              <span className="font-medium">绑定订单（可选）</span>
+              <span className="font-medium">1 · 绑定订单（可选）</span>
               <select className="input mt-1" value={sendBookingId} onChange={(e) => fillFromBooking(e.target.value)}>
                 <option value="">不绑定订单</option>
                 {bookings.map((booking) => (
@@ -1011,31 +1063,64 @@ export default function ContractsClient({
                   </option>
                 ))}
               </select>
+              <span className="mt-1 block text-xs text-[var(--ink-soft)]">
+                选了订单会自动带出租客姓名和标题，签署完成的 PDF 也会存进这张订单。
+              </span>
+            </label>
+            <label className="block text-sm">
+              <span className="font-medium">2 · 选择模板</span>
+              <select className="input mt-1" value={sendTemplateId} onChange={(e) => selectSendTemplate(e.target.value)}>
+                <option value="">选择模板</option>
+                {templates.map((template) => (
+                  <option key={template.id} value={template.id}>{template.name}</option>
+                ))}
+              </select>
             </label>
             <label className="block text-sm lg:col-span-2">
-              <span className="font-medium">合约标题</span>
+              <span className="font-medium">3 · 合约标题</span>
               <input className="input mt-1" value={sendTitle} onChange={(e) => setSendTitle(e.target.value)} placeholder="例如：Short-term rental agreement - 9900-1" />
             </label>
             <label className="block text-sm lg:col-span-2">
-              <span className="font-medium">邮件备注</span>
+              <span className="font-medium">4 · 邮件备注</span>
               <textarea className="input mt-1 min-h-20" value={sendMessage} onChange={(e) => setSendMessage(e.target.value)} placeholder="可选，会显示在签署邮件里。" />
             </label>
           </div>
           <div className="mt-4 space-y-2">
-            <div className="font-medium">租客 / 签署人</div>
-            {recipients.map((recipient, index) => (
-              <div key={index} className="grid gap-2 sm:grid-cols-[80px_1fr_1fr_auto]">
-                <div className="flex items-center text-sm text-[var(--ink-soft)]">第 {index + 1} 位</div>
-                <input className="input" value={recipient.name} onChange={(e) => updateRecipient(index, { name: e.target.value })} placeholder="姓名" />
-                <input className="input" value={recipient.email} onChange={(e) => updateRecipient(index, { email: e.target.value })} placeholder="Email" />
-                <button type="button" className="btn-secondary text-sm" onClick={() => setRecipients((prev) => prev.filter((_, i) => i !== index))} disabled={recipients.length === 1}>
-                  删除
-                </button>
-              </div>
-            ))}
-            <button type="button" className="btn-secondary text-sm" onClick={() => setRecipients((prev) => [...prev, { name: "", email: "" }])}>
-              + 添加签署人
-            </button>
+            <div className="font-medium">5 · 签署人</div>
+            {recipients.map((recipient, index) => {
+              const role = sendTemplate?.recipients?.[index];
+              const left = Boolean(role?.optional) && !recipient.include;
+              return (
+                <div key={index} className="grid gap-2 sm:grid-cols-[110px_1fr_1fr_auto]">
+                  {/* The role the template defined for this slot, so each row
+                      reads "2 · 租客" rather than "第 2 位". */}
+                  <div className="flex items-center text-sm text-[var(--ink-soft)]">
+                    {role ? `${index + 1} · ${role.name}` : `第 ${index + 1} 位`}
+                  </div>
+                  <input className="input" disabled={left} value={recipient.name} onChange={(e) => updateRecipient(index, { name: e.target.value })} placeholder="姓名" />
+                  <input className="input" disabled={left} value={recipient.email} onChange={(e) => updateRecipient(index, { email: e.target.value })} placeholder="Email" />
+                  {role ? (
+                    role.optional ? (
+                      <label className="flex items-center gap-1.5 text-xs text-[var(--ink-mid)]">
+                        <input type="checkbox" checked={!recipient.include} onChange={(e) => updateRecipient(index, { include: !e.target.checked })} />
+                        这次不需要
+                      </label>
+                    ) : (
+                      <span />
+                    )
+                  ) : (
+                    <button type="button" className="btn-secondary text-sm" onClick={() => setRecipients((prev) => prev.filter((_, i) => i !== index))} disabled={recipients.length === 1}>
+                      删除
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {!sendTemplate?.recipients?.length && (
+              <button type="button" className="btn-secondary text-sm" onClick={() => setRecipients((prev) => [...prev, { name: "", email: "", include: true }])}>
+                + 添加签署人
+              </button>
+            )}
           </div>
           <button type="button" className="btn-primary mt-4" disabled={busy === "send"} onClick={sendEnvelope}>
             <BusyLabel busy={busy === "send"} idle="发送签约邮件" working="发送中…" />
@@ -1258,9 +1343,10 @@ export default function ContractsClient({
                     className="w-full text-left"
                     onClick={() => {
                       const nextRecipients = template.recipients?.length
-                        ? template.recipients.map((recipient) => ({
+                        ? template.recipients.map((recipient: TemplateRecipient) => ({
                             name: recipient.name,
                             email: recipient.email,
+                            optional: recipient.optional === true,
                           }))
                         : [{ name: "", email: "" }];
                       setSelectedTemplateId(template.id);
@@ -1294,19 +1380,22 @@ export default function ContractsClient({
 
       <section className="card p-4">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-semibold">2. 签署人信息</h2>
+          <h2 className="text-lg font-semibold">2. 签署角色</h2>
           {isEditMode && recipientSaveStatus !== "idle" && (
             <span className={`text-xs ${recipientSaveStatus === "error" ? "text-[color:var(--bad-fg)]" : "text-[var(--ink-soft)] dark:text-[var(--ink-soft)]"}`}>
-              {recipientSaveStatus === "saving" ? "签署人自动保存中…" : recipientSaveStatus === "saved" ? "签署人已自动保存" : "签署人自动保存失败"}
+              {recipientSaveStatus === "saving" ? "角色自动保存中…" : recipientSaveStatus === "saved" ? "角色已自动保存" : "角色自动保存失败"}
             </span>
           )}
         </div>
         <p className="text-sm text-[var(--ink-soft)] dark:text-[var(--ink-soft)]">
-          按顺序填写每位签署人的姓名和 email。字段编辑器会按这里的顺序分配填写责任。
+          这里定义的是<strong>角色</strong>（例如「车主」「租客」），不是具体的人——
+          字段编辑器按这个顺序分配填写责任，真实姓名和 email 在发送时再填。
+          常年不变的签署方（比如你自己）可以先填一个默认 email，发送时会自动带出来；
+          不是每次都要签的角色（比如担保人）勾上「可不签」。
         </p>
         <div className="mt-3 space-y-2">
           {templateRecipients.map((recipient, index) => (
-            <div key={index} className="grid gap-2 rounded-lg border border-[var(--line)] p-2 sm:grid-cols-[90px_1fr_1fr_auto] dark:border-neutral-800">
+            <div key={index} className="grid gap-2 rounded-lg border border-[var(--line)] p-2 sm:grid-cols-[90px_1fr_1fr_auto_auto] dark:border-neutral-800">
               <div className="flex items-center text-sm font-medium text-[var(--ink-mid)] dark:text-neutral-300">
                 第 {index + 1} 位
               </div>
@@ -1314,14 +1403,22 @@ export default function ContractsClient({
                 className="input"
                 value={recipient.name}
                 onChange={(event) => updateTemplateRecipient(index, { name: event.target.value })}
-                placeholder="签署人姓名"
+                placeholder="角色名称，例如 车主 / 租客"
               />
               <input
                 className="input"
                 value={recipient.email}
                 onChange={(event) => updateTemplateRecipient(index, { email: event.target.value })}
-                placeholder="签署人 email"
+                placeholder="默认 email（可留空）"
               />
+              <label className="flex items-center gap-1.5 text-xs text-[var(--ink-mid)]">
+                <input
+                  type="checkbox"
+                  checked={recipient.optional === true}
+                  onChange={(event) => updateTemplateRecipient(index, { optional: event.target.checked })}
+                />
+                可不签
+              </label>
               <div className="flex gap-2">
                 <button type="button" className="btn-secondary px-3 text-xs" disabled={index === 0} onClick={() => moveTemplateRecipient(index, -1)}>
                   上移
@@ -1337,7 +1434,7 @@ export default function ContractsClient({
           ))}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn-secondary text-sm" onClick={addTemplateRecipient}>
-              + 添加签署人
+              + 添加角色
             </button>
             {isEditMode && (
               <button
@@ -1346,7 +1443,7 @@ export default function ContractsClient({
                 disabled={recipientSaveStatus === "saving" || !canSaveDraftRecipients(templateRecipients)}
                 onClick={saveTemplateRecipientsNow}
               >
-                {recipientSaveStatus === "saving" ? "保存中…" : "保存签署人"}
+                {recipientSaveStatus === "saving" ? "保存中…" : "保存角色"}
               </button>
             )}
           </div>
@@ -1588,6 +1685,39 @@ export default function ContractsClient({
                   复制选中字段
                 </button>
               </div>
+              {templateRecipients.length > 1 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--line)] px-3 py-2 text-sm dark:border-neutral-800">
+                  <span className="text-[var(--ink-mid)]">批量指定签署角色：</span>
+                  <select
+                    className="input w-auto py-1 text-sm"
+                    value={bulkRecipientIndex}
+                    onChange={(event) => setBulkRecipientIndex(Number(event.target.value) || 1)}
+                  >
+                    {templateRecipients.map((recipient, index) => (
+                      <option key={index} value={index + 1}>
+                        {index + 1} · {recipient.name.trim() || `第 ${index + 1} 位`}
+                      </option>
+                    ))}
+                  </select>
+                  {(
+                    [
+                      ["page-left", `第 ${validFieldInsertPage} 页左半栏`],
+                      ["page-right", `第 ${validFieldInsertPage} 页右半栏`],
+                      ["page", `第 ${validFieldInsertPage} 页全部`],
+                      ["all", "所有页全部"],
+                    ] as const
+                  ).map(([scope, label]) => (
+                    <button
+                      key={scope}
+                      type="button"
+                      className="btn-secondary px-2 py-1 text-xs"
+                      onClick={() => bulkAssignRecipient(scope, bulkRecipientIndex)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="rounded-lg border border-[var(--line)] p-3 text-sm dark:border-neutral-800">
                 <div className="font-semibold">预存文本</div>
                 <p className="mt-1 text-xs text-[var(--ink-soft)]">
@@ -1721,7 +1851,7 @@ export default function ContractsClient({
     );
   }
 
-  function updateRecipient(index: number, patch: Partial<DraftRecipient>) {
+  function updateRecipient(index: number, patch: Partial<SendRecipient>) {
     setRecipients((prev) =>
       prev.map((recipient, i) => i === index ? { ...recipient, ...patch } : recipient),
     );
@@ -1765,8 +1895,50 @@ function cleanDraftRecipients(recipients: DraftRecipient[]) {
     .map((recipient) => ({
       name: recipient.name.trim(),
       email: recipient.email.trim(),
+      optional: recipient.optional === true,
     }))
-    .filter((recipient) => recipient.name && isDraftEmail(recipient.email));
+    // Only the role's name is required; a default email, when given, has to
+    // be a usable one (see parseTemplateRecipients on the server).
+    .filter((recipient) => recipient.name && (!recipient.email || isDraftEmail(recipient.email)));
+}
+
+/** The send form's rows for a template: one per role, defaults filled in. */
+function recipientsForTemplate(template: Template, booking: BookingOption | null): SendRecipient[] {
+  if (!template.recipients?.length) return [{ name: "", email: "", include: true }];
+  const rows = template.recipients.map((role) => ({
+    // A role with a preset address is a fixed party (usually the operator),
+    // so its name comes along; everyone else is typed or comes from an order.
+    name: role.email ? role.name : "",
+    email: role.email || "",
+    include: true,
+  }));
+  return booking ? applyBookingGuest(rows, template, booking) : rows;
+}
+
+/**
+ * Put the order's renter on the first role nobody preset an address for --
+ * on a 车主 + 租客 template, the renter -- or on the first row without roles.
+ */
+function applyBookingGuest(
+  rows: SendRecipient[],
+  template: Template | null,
+  booking: BookingOption,
+): SendRecipient[] {
+  if (!booking.guestName && !booking.guestEmail) return rows;
+  const next = rows.length ? [...rows] : [{ name: "", email: "", include: true }];
+  const roles = template?.recipients ?? [];
+  const guestRole = roles.length ? roles.findIndex((role) => !role.email) : 0;
+  // Every role has a preset address: they are fixed parties, and the
+  // renter belongs to none of them.
+  if (guestRole < 0) return rows;
+  const index = guestRole;
+  const current = next[index] ?? { name: "", email: "", include: true };
+  next[index] = {
+    name: booking.guestName || current.name,
+    email: booking.guestEmail || current.email,
+    include: true,
+  };
+  return next;
 }
 
 function snapshotFields(fields: TemplateField[]) {
@@ -1794,6 +1966,7 @@ function snapshotRecipients(recipients: DraftRecipient[]) {
     recipients.map((recipient) => ({
       name: recipient.name.trim(),
       email: recipient.email.trim(),
+      optional: recipient.optional === true,
     })),
   );
 }
@@ -1814,7 +1987,9 @@ function canSaveDraftRecipients(recipients: DraftRecipient[]) {
       const name = recipient.name.trim();
       const email = recipient.email.trim();
       if (!name && !email) return true;
-      return Boolean(name && isDraftEmail(email));
+      // The role needs a name; a default address is optional but, if
+      // given, has to be usable.
+      return Boolean(name && (!email || isDraftEmail(email)));
     });
 }
 

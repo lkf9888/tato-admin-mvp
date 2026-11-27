@@ -1,13 +1,8 @@
 import "server-only";
 
-import { sendContractCompletedEmail, sendContractSigningEmail } from "@/lib/contract-email";
-import {
-  renderSignedContractPdf,
-  uploadSignedContractPdf,
-  writeContractAuditLog,
-  type ContractPdfField,
-  type ContractPdfFieldValue,
-} from "@/lib/contract-signing";
+import { sendContractSigningEmail } from "@/lib/contract-email";
+import { finalizeEnvelopeIfComplete, sendCompletionEmails } from "@/lib/contract-finalize";
+import { writeContractAuditLog } from "@/lib/contract-signing";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceMailIdentity } from "@/lib/site-sender";
 
@@ -27,6 +22,10 @@ export type SubmittedFieldValue = {
  * on the booking page before paying (v1.26.0) -- so a contract signed at
  * checkout is the same document, with the same audit trail, as one
  * signed from the emailed link.
+ *
+ * Since v1.92.0 the signature is claimed in its own transaction and the
+ * document is made by `finalizeEnvelopeIfComplete`, which can fail and be
+ * retried without losing the signature (see contract-finalize.ts).
  */
 export async function completeRecipientSigning(input: {
   recipientId: string;
@@ -37,9 +36,19 @@ export async function completeRecipientSigning(input: {
   /** Where links in the emails point. */
   publicBase: string;
   auditMetadata?: Record<string, unknown>;
+  /** The words the signer agreed to, when the page asked for consent. */
+  consentText?: string | null;
+  /**
+   * Run the completion mail later (the signing page hands it to `after()`).
+   * Without it the mail is sent before this returns, as checkout needs.
+   */
+  deferCompletionEmails?: (send: () => Promise<void>) => void;
 }): Promise<
-  | { completed: false; emailFailures: { email: string; error: string }[] }
-  | { completed: true; signedPdfUrl: string; sha256: string }
+  | { completed: false; alreadySigned: true }
+  | { completed: false; closed: true }
+  | { completed: false; alreadySigned?: false; emailFailures: { email: string; error: string }[] }
+  | { completed: false; alreadySigned?: false; pdfPending: true; error: string }
+  | { completed: true; signedPdfUrl: string | null; sha256?: string }
 > {
   const recipient = await prisma.contractRecipient.findUniqueOrThrow({
     where: { id: input.recipientId },
@@ -48,7 +57,23 @@ export async function completeRecipientSigning(input: {
   const envelopeId = recipient.envelope.id;
   const audit = { req: input.req, client: input.client };
 
-  await prisma.$transaction(async (tx) => {
+  // Claim the signature inside the transaction: two submits racing (a
+  // double-tap) used to both pass the caller's "already signed" check, both
+  // write, and both render the final PDF.
+  // The envelope must still be out for signature when the claim lands: a
+  // void between the caller's check and this write would otherwise take
+  // the signature and email the next signer.
+  const claimed = await prisma.$transaction(async (tx) => {
+    const open = await tx.contractEnvelope.updateMany({
+      where: { id: envelopeId, status: { in: ["SENT", "PARTIALLY_SIGNED"] } },
+      data: { updatedAt: new Date() },
+    });
+    if (open.count === 0) return "closed" as const;
+    const claim = await tx.contractRecipient.updateMany({
+      where: { id: recipient.id, status: { notIn: ["SIGNED", "DECLINED"] } },
+      data: { status: "SIGNED", signedAt: new Date() },
+    });
+    if (claim.count === 0) return "already" as const;
     for (const value of input.values) {
       await tx.contractFieldValue.upsert({
         where: { envelopeId_fieldId: { envelopeId, fieldId: value.fieldId } },
@@ -68,12 +93,21 @@ export async function completeRecipientSigning(input: {
         },
       });
     }
-    await tx.contractRecipient.update({
-      where: { id: recipient.id },
-      data: { status: "SIGNED", signedAt: new Date() },
-    });
+    return "claimed" as const;
   });
+  if (claimed === "closed") return { completed: false, closed: true };
+  if (claimed === "already") return { completed: false, alreadySigned: true };
 
+  if (input.consentText !== undefined) {
+    await writeContractAuditLog({
+      workspaceId: recipient.envelope.workspaceId,
+      envelopeId,
+      recipientId: recipient.id,
+      event: "CONSENTED",
+      ...audit,
+      metadata: { text: input.consentText ? input.consentText.slice(0, 500) : null },
+    });
+  }
   await writeContractAuditLog({
     workspaceId: recipient.envelope.workspaceId,
     envelopeId,
@@ -85,22 +119,20 @@ export async function completeRecipientSigning(input: {
 
   const fresh = await prisma.contractEnvelope.findUnique({
     where: { id: envelopeId },
-    include: {
-      workspace: { select: { users: { select: { email: true, name: true } } } },
-      order: { select: { id: true, vehicleId: true, workspaceId: true } },
-      template: { include: { fields: { orderBy: [{ page: "asc" }, { sortOrder: "asc" }] } } },
-      recipients: { orderBy: { signingOrder: "asc" } },
-      values: true,
-    },
+    include: { recipients: { orderBy: { signingOrder: "asc" } } },
   });
   if (!fresh) return { completed: false, emailFailures: [] };
 
   const allSigned = fresh.recipients.every((item) => item.status === "SIGNED");
   if (!allSigned) {
-    await prisma.contractEnvelope.update({
-      where: { id: fresh.id },
+    // Only an envelope still out for signature moves on; a void that landed
+    // while this signer was on the page must not be undone by their submit.
+    const moved = await prisma.contractEnvelope.updateMany({
+      where: { id: fresh.id, status: { in: ["SENT", "PARTIALLY_SIGNED"] } },
       data: { status: "PARTIALLY_SIGNED" },
     });
+    // Voided in the moment since the claim: nobody else is invited.
+    if (moved.count === 0) return { completed: false, closed: true };
     const nextRecipient = fresh.recipients.find((item) => item.status !== "SIGNED");
     const emailFailures: { email: string; error: string }[] = [];
     if (nextRecipient) {
@@ -139,120 +171,24 @@ export async function completeRecipientSigning(input: {
     return { completed: false, emailFailures };
   }
 
-  const rendered = await renderSignedContractPdf({
-    templatePdfUrl: fresh.template.pdfPathname,
-    fields: fresh.template.fields.map((field): ContractPdfField => field),
-    values: fresh.values.map((value): ContractPdfFieldValue => value),
+  const result = await finalizeEnvelopeIfComplete(fresh.id, {
+    publicBase: input.publicBase,
+    req: input.req,
   });
-  const blob = await uploadSignedContractPdf({
-    envelopeId: fresh.id,
-    title: fresh.title,
-    buffer: rendered.buffer,
-    baseUrl: input.publicBase,
-  });
-  const completed = await prisma.contractEnvelope.update({
-    where: { id: fresh.id },
-    data: {
-      status: "COMPLETED",
-      completedAt: new Date(),
-      signedPdfUrl: blob.url,
-      signedPdfPathname: blob.pathname,
-      signedPdfFilename: `${fresh.title} - signed.pdf`,
-      signedPdfContentType: "application/pdf",
-      signedPdfSize: rendered.buffer.length,
-      signedPdfSha256: rendered.sha256,
-    },
-  });
-
-  if (completed.orderId) {
-    await prisma.orderAttachment.create({
-      data: {
-        workspaceId: fresh.workspaceId,
-        orderId: completed.orderId,
-        vehicleId: fresh.order?.vehicleId ?? null,
-        kind: "document",
-        url: blob.url,
-        pathname: blob.pathname,
-        filename: `${fresh.title} - signed.pdf`,
-        contentType: "application/pdf",
-        size: rendered.buffer.length,
-      },
-    });
+  if (result.status === "failed") {
+    // The signature itself is safely stored; only the document is missing,
+    // and the next load of the signing link or the contracts page retries.
+    return { completed: false, pdfPending: true, error: result.error };
   }
-
-  await writeContractAuditLog({
-    workspaceId: fresh.workspaceId,
-    envelopeId: fresh.id,
-    event: "PDF_GENERATED",
-    ...audit,
-    metadata: { sha256: rendered.sha256, size: rendered.buffer.length },
-  });
-  await writeContractAuditLog({
-    workspaceId: fresh.workspaceId,
-    envelopeId: fresh.id,
-    event: "COMPLETED",
-    ...audit,
-  });
-
-  const signedPdfAttachment = {
-    filename: `${fresh.title} - signed.pdf`,
-    content: rendered.buffer,
-    contentType: "application/pdf",
-  };
-  const mailIdentity = await getWorkspaceMailIdentity(fresh.workspaceId);
-  for (const item of fresh.recipients) {
-    // The signed-PDF route requires either an admin session or a valid
-    // recipient token (see that route's header comment). Signers have
-    // neither a session nor the bare URL, so carry their own token on
-    // the link — it is the same secret that gated the signing page.
-    const recipientPdfUrl = blob.url
-      ? `${blob.url}?token=${encodeURIComponent(item.token)}`
-      : blob.url;
-    const result = await sendContractCompletedEmail({
-      to: item.email,
-      recipientName: item.name,
-      contractTitle: fresh.title,
-      signedPdfUrl: recipientPdfUrl,
-      signedPdfAttachment,
-      brandName: mailIdentity.brandName,
-      from: mailIdentity.from,
-    });
-    if (!result.ok) {
-      await writeContractAuditLog({
-        workspaceId: fresh.workspaceId,
-        envelopeId: fresh.id,
-        recipientId: item.id,
-        event: "EMAIL_FAILED",
-        ...audit,
-        metadata: { email: item.email, status: result.status, error: result.error },
-      });
-    }
+  if (result.status === "not_ready") {
+    // Voided (or declined) while this signer was signing.
+    return { completed: false, emailFailures: [] };
   }
-  for (const admin of fresh.workspace?.users || []) {
-    const hostEmailResult = await sendContractCompletedEmail({
-      to: admin.email,
-      recipientName: admin.name || "Admin",
-      contractTitle: fresh.title,
-      signedPdfUrl: blob.url,
-      signedPdfAttachment,
-      // The operator's own copy carries their brand too, not ours.
-      brandName: mailIdentity.brandName,
-      from: mailIdentity.from,
-    });
-    if (!hostEmailResult.ok) {
-      await writeContractAuditLog({
-        workspaceId: fresh.workspaceId,
-        envelopeId: fresh.id,
-        event: "EMAIL_FAILED",
-        ...audit,
-        metadata: {
-          email: admin.email,
-          status: hostEmailResult.status,
-          error: hostEmailResult.error,
-        },
-      });
-    }
+  if (result.status === "completed") {
+    const send = () => sendCompletionEmails(fresh.id, input.req).catch(() => {});
+    if (input.deferCompletionEmails) input.deferCompletionEmails(send);
+    else await send();
+    return { completed: true, signedPdfUrl: result.signedPdfUrl, sha256: result.sha256 };
   }
-
-  return { completed: true, signedPdfUrl: blob.url, sha256: rendered.sha256 };
+  return { completed: true, signedPdfUrl: result.signedPdfUrl };
 }

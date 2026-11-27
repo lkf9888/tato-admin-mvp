@@ -1,9 +1,23 @@
+import { after } from "next/server";
+
 import { requireCurrentAdminContext } from "@/lib/auth";
+import { healStuckEnvelopes } from "@/lib/contract-finalize";
 import { prisma } from "@/lib/prisma";
+import { getAppUrl } from "@/lib/stripe";
 import ContractsClient from "./ContractsClient";
+
+// Opening the page can finish an envelope whose PDF failed earlier.
+export const maxDuration = 300;
 
 export default async function ContractsPage() {
   const { workspace } = await requireCurrentAdminContext();
+
+  // An envelope with every signature in but no document repairs itself on
+  // the next visit here; the signers cannot re-submit to unstick it.
+  await healStuckEnvelopes(workspace.id, {
+    publicBase: getAppUrl().replace(/\/$/, ""),
+    defer: (task) => after(task),
+  });
 
   const [templates, envelopes, bookings, textPresets] = await Promise.all([
     prisma.contractTemplate.findMany({

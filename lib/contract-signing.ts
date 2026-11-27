@@ -14,6 +14,7 @@ import {
   needsCjkFont,
   type PdfFontPair,
 } from "@/lib/contract-pdf-text";
+import { BOOKING_TIME_ZONE } from "@/lib/booking-time";
 import { prisma } from "@/lib/prisma";
 import {
   makeContractEnvelopeSignedPdfPath,
@@ -28,7 +29,16 @@ export type ContractPageSize = {
 
 export type ContractPdfField = {
   id: string;
-  type: "SIGNATURE" | "TEXT" | "DATE" | "CHECKBOX" | "REDACTION";
+  type:
+    | "SIGNATURE"
+    | "TEXT"
+    | "DATE"
+    | "CHECKBOX"
+    | "REDACTION"
+    | "INITIALS"
+    | "DATE_SIGNED"
+    | "FULL_NAME"
+    | "RADIO";
   label: string;
   page: number;
   x: number;
@@ -37,6 +47,8 @@ export type ContractPdfField = {
   height: number;
   fontSize: number | null;
   defaultValue: string | null;
+  /** 0 = filled by the sender before sending; signers are 1-based. */
+  recipientIndex?: number | null;
 };
 
 export type ContractPdfFieldValue = {
@@ -50,7 +62,7 @@ export async function getPdfPageSizesFromUrl(
   pdfUrl: string,
 ): Promise<ContractPageSize[]> {
   const bytes = await fetchPdfBytes(pdfUrl);
-  const pdf = await PDFDocument.load(bytes);
+  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
   return pdf.getPages().map((page, index) => {
     const size = page.getSize();
     return {
@@ -65,13 +77,28 @@ export async function renderSignedContractPdf({
   templatePdfUrl,
   fields,
   values,
+  timeZone = BOOKING_TIME_ZONE,
 }: {
   templatePdfUrl: string;
   fields: ContractPdfField[];
   values: ContractPdfFieldValue[];
+  /** The fleet's timezone, for a signer's date nobody filled in. */
+  timeZone?: string;
 }) {
   const bytes = await fetchPdfBytes(templatePdfUrl);
-  const pdf = await PDFDocument.load(bytes);
+  // A document that arrived with an owner password set is still the
+  // operator's own; refusing to read it failed the last signature.
+  const pdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  // A fillable form keeps its own form fields on top of the page, and they
+  // can cover what is stamped here or be edited afterwards in any PDF
+  // reader. Flatten them into the page first; a form pdf-lib cannot
+  // flatten is left as it is rather than failing the signature.
+  try {
+    const form = pdf.getForm();
+    if (form.getFields().length) form.flatten();
+  } catch {
+    /* keep the form */
+  }
   // Latin through Helvetica; the embedded CJK face only for the runs
   // Helvetica cannot encode, and only loaded when some value has one.
   const latin = await pdf.embedFont(StandardFonts.Helvetica);
@@ -94,14 +121,15 @@ export async function renderSignedContractPdf({
       drawRedaction(page, box);
       continue;
     }
-    drawFieldBorder(page, box);
+    // No frame around the value: the document has its own lines, and a
+    // stroked box on top of each one doubled every frame (HostHub v2).
 
-    if (field.type === "CHECKBOX") {
+    if (field.type === "CHECKBOX" || field.type === "RADIO") {
       drawCheckbox(page, box, value?.checked === true || value?.value === "true");
       continue;
     }
 
-    if (field.type === "SIGNATURE") {
+    if (field.type === "SIGNATURE" || field.type === "INITIALS") {
       if (value?.signature) {
         await drawSignature(pdf, page, box, value.signature);
       } else if (value?.value) {
@@ -113,7 +141,10 @@ export async function renderSignedContractPdf({
     const text =
       value?.value ||
       field.defaultValue ||
-      (field.type === "DATE" ? localIsoDate(new Date()) : "");
+      // A signer's unfilled date falls back to today, in the fleet's
+      // timezone. A date the sender left blank stays blank: it is a term
+      // of the contract (a return date), and today is not its value.
+      (field.type === "DATE" && field.recipientIndex !== 0 ? isoDateIn(new Date(), timeZone) : "");
     if (text) drawText(page, text, box, regular, field.fontSize ?? 10);
   }
 
@@ -184,7 +215,12 @@ export async function writeContractAuditLog({
     | "COMPLETED"
     | "VOIDED"
     | "PDF_GENERATED"
-    | "EMAIL_FAILED";
+    | "PDF_FAILED"
+    | "EMAIL_FAILED"
+    | "DECLINED"
+    | "REMINDER_SENT"
+    | "EXPIRED"
+    | "CONSENTED";
   req?: Request;
   /** Who signed, when there is no request to read it from -- a
    *  signature captured at booking and applied later by the webhook. */
@@ -213,24 +249,25 @@ function fieldBox(page: PDFPage, field: ContractPdfField) {
   return { x, y, width, height };
 }
 
-function drawFieldBorder(
-  page: PDFPage,
-  box: { x: number; y: number; width: number; height: number },
-) {
-  page.drawRectangle({
-    ...box,
-    borderColor: rgb(0.15, 0.15, 0.15),
-    borderWidth: 0.5,
-    color: rgb(1, 1, 1),
-    opacity: 0.08,
-  });
+/** YYYY-MM-DD for `value` as the calendar reads it in `timeZone`. */
+export function isoDateIn(value: Date, timeZone: string = BOOKING_TIME_ZONE) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(value);
 }
 
-/** The date on the server's clock (the fleet's timezone), not UTC's. */
-function localIsoDate(value: Date) {
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
-}
+/**
+ * A value stamped into its field box, shrunk until it fits.
+ *
+ * It used to lay out at one size and draw `lines.slice(0, 4)` -- so a
+ * signer's answer longer than four lines was silently cut out of the
+ * signed PDF. Now: step down to a floor until every line fits. Below that
+ * the text really is too long for the box, and clipping is all that is left.
+ */
+const MIN_STAMP_FONT_SIZE = 5;
 
 function drawText(
   page: PDFPage,
@@ -239,10 +276,17 @@ function drawText(
   fonts: PdfFontPair,
   preferredSize: number,
 ) {
-  const size = Math.max(7, Math.min(preferredSize, box.height * 0.65));
-  const lines = layoutLines(text, fonts, size, box.width - 8);
+  const maxWidth = box.width - 8;
+  const usableHeight = box.height - 6;
+  let size = Math.max(MIN_STAMP_FONT_SIZE, Math.min(preferredSize, box.height * 0.65));
+  let lines = layoutLines(text, fonts, size, maxWidth);
+  while (size > MIN_STAMP_FONT_SIZE && lines.length * (size + 3) > usableHeight) {
+    size = Math.max(MIN_STAMP_FONT_SIZE, size - 0.5);
+    lines = layoutLines(text, fonts, size, maxWidth);
+  }
+  const fits = Math.max(1, Math.floor(usableHeight / (size + 3)));
   const startY = box.y + box.height - size - 4;
-  for (const [index, segments] of lines.slice(0, 4).entries()) {
+  for (const [index, segments] of lines.slice(0, fits).entries()) {
     drawSegments(page, segments, box.x + 4, startY - index * (size + 3), size, rgb(0.05, 0.05, 0.05));
   }
 }
@@ -253,7 +297,8 @@ function drawCheckbox(
   checked: boolean,
 ) {
   const size = Math.min(box.width, box.height, 16);
-  const x = box.x + 4;
+  // Centred on the field, which sits on the document's own printed box.
+  const x = box.x + (box.width - size) / 2;
   const y = box.y + (box.height - size) / 2;
   page.drawRectangle({
     x,

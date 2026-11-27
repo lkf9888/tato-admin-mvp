@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.92.0 - 2026-11-27
+
+### Contracts: a signature can no longer be stranded, and a sent contract keeps its own document
+
+First of three batches bringing HostHub's e-signature updates (Jul-Oct 2026) into TATO, at Kevin's request. This one is the groundwork; the signing page and the template editor follow in the next two.
+
+- **Signing and finishing are separate.** The last signer's submit used to stamp the PDF, file it and send the mail in one request; any failure there left every signer SIGNED, the contract stuck at 部分签署 with no document, and "You already signed this document" for anyone who tried again. The signature is now claimed in its own transaction, and `lib/contract-finalize.ts` makes the document afterwards -- idempotent, claimed with a status-guarded update so two callers cannot both publish, and a void that lands meanwhile wins. A failure is logged as `PDF_FAILED` and retried the next time the signing link or the contracts page is opened. Completion mail runs after the response.
+- **A sent contract is signed on its own copy.** It used to read its template's PDF and fields live until it completed, so moving a box after a renter signed moved it under their signature, and a renter could be shown a document edited since it was sent. Each envelope now freezes its field list and document when sent (`fieldsSnapshot`, `pdfPathname`), served to signers by `/api/contracts/envelopes/[id]/document` with their token. The direct-booking agreement does the same. Contracts sent before this release keep reading their template, and only those still out for signature block template edits.
+- **`ContractFieldValue` no longer has a foreign key to the template field**, so deleting or retyping a template field can never reach a signature already given. (No data-loss warning on `db push`; verified on a copy of the local database.)
+- **Template signers are roles.** A template row is 「车主」「租客」, not a person: its email is an optional default, and a role can be marked 可不签 (left out at send time, its fields with it). The send form now puts the order first, numbers the steps, labels each row with its role, and puts the order's renter on the role with no preset email instead of on signer 1. The field editor can assign a whole page, its left or right half, or every page to one role.
+- The signing endpoint bounds what it accepts and checks a signature is a real PNG/JPEG before storing it (bytes pdf-lib cannot decode used to fail every retry), records the consent the page always asked for (`CONSENTED`), and returns the signer's download link with their token on it (it 404'd without one).
+- The stamped PDF: fillable forms are flattened first, an answer too long for its box shrinks to fit instead of being cut after four lines, no extra frame is drawn over the document's own boxes, and a signer's blank date is today in Vancouver.
+- Fixed in passing: the booking-page signature (v1.26.0) only went onto a signature box with no role, but the template editor saves "no role" as role 1 -- so once an operator saved the agreement template, renters who signed at checkout were emailed a link to sign again.
+
+Schema (all additive): new enum values for field types and audit events; `ContractTemplate.choices`, `ContractTemplateRecipient.optional`, `ContractTemplateField.groupName/optionValue`, envelope snapshot, reminder and copy columns, `ContractRecipient.roleIndex/declinedAt/declineReason`. Ported from HostHub as libraries: `contract-envelope`, `contract-choices`, `contract-recipients`, `contract-send`, `contract-send-envelope`, adapted to workspaces, orders and the upload volume.
+
 ## v1.91.1 - 2026-11-14
 
 ### The estimate report carries the new logo's colours

@@ -108,6 +108,7 @@ export async function POST(req: NextRequest) {
               name: recipient.name,
               email: recipient.email,
               signingOrder: index + 1,
+              optional: recipient.optional,
             })),
           }
         : undefined,
@@ -142,9 +143,11 @@ function parseTemplateRecipients(value: unknown) {
       return {
         name: clean(record.name) || "",
         email: clean(record.email) || "",
+        optional: record.optional === true,
       };
     })
-    .filter((item) => item.name && isEmail(item.email))
+    // A role ("车主", "租客"), not a person: the email is an optional default.
+    .filter((item) => item.name && (!item.email || isEmail(item.email)))
     .slice(0, 20);
 }
 

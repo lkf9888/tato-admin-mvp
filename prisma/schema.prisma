@@ -98,6 +98,14 @@ enum ContractFieldType {
   DATE
   CHECKBOX
   REDACTION
+  /// A small drawn mark, adopted once and applied to every INITIALS box.
+  INITIALS
+  /// Stamped with the moment its signer signs; nobody types it.
+  DATE_SIGNED
+  /// The signer's own name as the envelope has it; nobody types it.
+  FULL_NAME
+  /// One option of a choice: fields sharing a groupName pick exactly one.
+  RADIO
 }
 
 enum ContractEnvelopeStatus {
@@ -124,7 +132,12 @@ enum ContractAuditEvent {
   COMPLETED
   VOIDED
   PDF_GENERATED
+  PDF_FAILED
   EMAIL_FAILED
+  DECLINED
+  REMINDER_SENT
+  EXPIRED
+  CONSENTED
 }
 
 // Who keeps a given category of trip income when splitting with a
@@ -1153,6 +1166,8 @@ model ContractTemplate {
   editableContent   String?
   pageCount         Int                         @default(1)
   pageSizes         Json?
+  /// Send-time choices (which pages go out, which boxes are ticked); see lib/contract-choices.ts.
+  choices           Json?
   active            Boolean                     @default(true)
   createdAt         DateTime                    @default(now())
   updatedAt         DateTime                    @updatedAt
@@ -1169,8 +1184,12 @@ model ContractTemplateRecipient {
   id           String           @id @default(cuid())
   templateId   String
   name         String
+  /// A role ("车主", "租客"), not a person: the email is an optional default
+  /// for a party that never changes, and is often empty.
   email        String
   signingOrder Int              @default(1)
+  /// The sender may leave this role out; its fields go with it.
+  optional     Boolean          @default(false)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   template     ContractTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
@@ -1194,10 +1213,12 @@ model ContractTemplateField {
   defaultValue   String?
   fontSize       Float?
   sortOrder      Int                  @default(0)
+  /// RADIO only: the options sharing a group name pick exactly one.
+  groupName      String?
+  optionValue    String?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
   template       ContractTemplate     @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  values         ContractFieldValue[]
 
   @@index([templateId, page, sortOrder])
 }
@@ -1220,6 +1241,19 @@ model ContractEnvelope {
   completedAt          DateTime?
   voidedAt             DateTime?
   expiresAt            DateTime?
+  voidReason           String?
+  /// What the envelope is signed on, frozen when it is sent (lib/contract-envelope.ts).
+  /// Envelopes sent before v1.92.0 have none and read their template live.
+  pdfUrl               String?
+  pdfPathname          String?
+  pageCount            Int?
+  pageSizes            Json?
+  fieldsSnapshot       Json?
+  choiceSelections     Json?
+  /// Copied on the signed PDF; never asked to sign. A JSON array of addresses.
+  ccEmails             Json?
+  reminderEveryDays    Int?
+  lastReminderAt       DateTime?
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
   workspace            Workspace?             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -1241,9 +1275,14 @@ model ContractRecipient {
   email        String
   signingOrder Int                     @default(1)
   token        String                  @unique
+  /// The template role this person fills; older rows have none and their
+  /// signingOrder stands in for it.
+  roleIndex    Int?
   status       ContractRecipientStatus @default(PENDING)
   viewedAt     DateTime?
   signedAt     DateTime?
+  declinedAt   DateTime?
+  declineReason String?
   createdAt    DateTime                @default(now())
   updatedAt    DateTime                @updatedAt
   envelope     ContractEnvelope        @relation(fields: [envelopeId], references: [id], onDelete: Cascade)
@@ -1265,11 +1304,14 @@ model ContractFieldValue {
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
   envelope    ContractEnvelope      @relation(fields: [envelopeId], references: [id], onDelete: Cascade)
-  field       ContractTemplateField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  // No relation to ContractTemplateField: a value belongs to the envelope's
+  // own field snapshot, and editing or deleting a template field must never
+  // reach a signature somebody already gave (v1.92.0).
   recipient   ContractRecipient?    @relation(fields: [recipientId], references: [id], onDelete: SetNull)
 
   @@unique([envelopeId, fieldId])
   @@index([recipientId])
+  @@index([fieldId])
 }
 
 model ContractAuditLog {

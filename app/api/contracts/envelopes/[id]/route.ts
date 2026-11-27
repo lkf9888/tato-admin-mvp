@@ -63,9 +63,18 @@ export async function PATCH(
     return NextResponse.json({ error: "Completed documents cannot be voided." }, { status: 400 });
   }
 
-  const updated = await prisma.contractEnvelope.update({
-    where: { id },
-    data: { status: "VOIDED", voidedAt: new Date() },
+  // Only from an open state. The check above reads a status the last
+  // signer's submit can change a moment later; this write re-checks it, so a
+  // contract that completed in between stays completed.
+  const voided = await prisma.contractEnvelope.updateMany({
+    where: { id, workspaceId: workspace.id, status: { in: ["SENT", "PARTIALLY_SIGNED", "DRAFT"] } },
+    data: { status: "VOIDED", voidedAt: new Date(), voidReason: "voided by sender" },
+  });
+  if (voided.count === 0) {
+    return NextResponse.json({ error: "This document can no longer be voided." }, { status: 409 });
+  }
+  const updated = await prisma.contractEnvelope.findFirst({
+    where: { id, workspaceId: workspace.id },
     include: { recipients: true },
   });
   await writeContractAuditLog({

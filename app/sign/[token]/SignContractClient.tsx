@@ -264,6 +264,8 @@ export default function SignContractClient({ token }: { token: string }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          consent: true,
+          consentText: copy.consent,
           values: data.template.fields.map((field) => ({
             fieldId: field.id,
             value: values[field.id]?.value || "",

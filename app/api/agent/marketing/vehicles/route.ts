@@ -1,12 +1,13 @@
 import { corsPreflight, withCors } from "@/lib/agent-cors";
 import { loadMarketingInput } from "@/lib/agent-marketing";
 import { gateMarketing, marketingMethodNotAllowed, parseMarketingQuery } from "@/lib/agent-marketing-gate";
-import { buildVehicleRows, VEHICLE_SORTS, type VehicleSort } from "@/lib/agent-marketing-report";
+import { buildModelDailyRates, buildVehicleRows, VEHICLE_SORTS, type VehicleSort } from "@/lib/agent-marketing-report";
 import { parseLimit } from "@/lib/agent-read";
 
 export const runtime = "nodejs";
 
-/** One row per car: trips, rental days, utilisation, earnings, add-ons. */
+/** One row per car: trips, rental days, utilisation, earnings, add-ons;
+ *  daily rates only by model, beside them. */
 export async function GET(request: Request) {
   const gate = await gateMarketing(request);
   if (!gate.ok) return gate.response;
@@ -39,6 +40,7 @@ export async function GET(request: Request) {
     sort: sortRaw,
     items,
     next_cursor: hasMore ? (items[items.length - 1]?.vehicle_id ?? null) : null,
+    daily_rates_by_model: buildModelDailyRates(input, query.fleet),
   });
 }
 

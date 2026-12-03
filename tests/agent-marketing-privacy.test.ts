@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import {
   buildFleetMonthly,
+  buildModelDailyRates,
   buildOwnerEarnings,
   buildSummary,
   buildVehicleDetail,
@@ -81,6 +82,7 @@ test("no marketing response carries an identifying key", () => {
     buildVehicleDetail(input, "veh_a"),
     buildFleetMonthly(input, "all"),
     buildOwnerEarnings(input),
+    buildModelDailyRates(input, "all"),
   ];
   for (const response of responses) {
     const leaked = keysOf(response).filter((key) => FORBIDDEN.test(key));
@@ -179,7 +181,7 @@ test("a charge before the first trip opens the month and reaches the yearly tota
   const withEarlyCharge = { ...input, ledger: [...input.ledger, { vehicleId: "veh_c", dateKey: "2025-10-15", amount: -100 }] };
   const detail = buildVehicleDetail(withEarlyCharge, "veh_c")!;
   assert.equal(detail.monthly[0].month, "2025-10");
-  assert.equal(detail.yearly.find((y) => y.year === 2025)!.owner_net, -40);
+  assert.equal(detail.monthly[0].owner_costs.other_charged!.amount, 100);
   const fleet = buildFleetMonthly(withEarlyCharge, "managed");
   assert.equal(fleet.monthly[0].month, "2025-10");
 });
@@ -209,7 +211,65 @@ test("trips with no terms to estimate from are left out and their cars counted",
   const owners = buildOwnerEarnings(unknown);
   assert.equal(owners.excluded_unestimated_vehicles, 1);
   assert.equal(owners.groups.length, 0);
-  const detail = buildVehicleDetail(unknown, "veh_c")!;
-  assert.equal(detail.monthly.find((m) => m.month === "2026-02")!.owner_unestimated_trips, 1);
   assert.equal(buildFleetMonthly(unknown, "managed").monthly.find((m) => m.month === "2026-02")!.owner_unestimated_vehicles, 1);
+});
+
+// ------------------------------------------------ figures that combine
+
+/** Every number anywhere in a response, as cents. */
+function numbersOf(value: unknown, out: number[] = []): number[] {
+  if (typeof value === "number") out.push(Math.round(value * 100));
+  else if (Array.isArray(value)) value.forEach((item) => numbersOf(item, out));
+  else if (value && typeof value === "object") Object.values(value).forEach((child) => numbersOf(child, out));
+  return out;
+}
+
+test("no per-car response holds that car's daily rate, rent or owner take", () => {
+  // One car, one trip: rent 200 over 2 days on a 75% plan, owner on 30%.
+  const car = { ...vehicles[0], id: "veh_solo", model: "Solo" };
+  const solo: ReportInput = {
+    ...input,
+    vehicles: [...input.vehicles, car],
+    orders: [
+      ...input.orders,
+      order({ vehicleId: "veh_solo", startKey: "2026-02-01", rent: 200, rentalDays: 2, gross: 150, ownerNet: 105, addons: emptyAddons() }),
+    ],
+  };
+  const perCar = [buildVehicleRows(solo, "all", "earnings").find((row) => row.vehicle_id === "veh_solo"), buildVehicleDetail(solo, "veh_solo")];
+  const banned = /avg_daily_rate|owner_net|rent\b/;
+  for (const response of perCar) {
+    assert.deepEqual(keysOf(response).filter((key) => banned.test(key)), []);
+    const numbers = numbersOf(response);
+    // Neither the daily rate (rent ÷ plan gives the plan) nor the owner's
+    // take (÷ gross gives the commission) is anywhere in it.
+    assert.ok(!numbers.includes(10000), "daily rate of one car is in a per-car response");
+    assert.ok(!numbers.includes(20000), "rent of one car is in a per-car response");
+    assert.ok(!numbers.includes(10500), "owner take of one car is in a per-car response");
+  }
+  // A period narrowed to that one trip makes the fleet a single trip, so
+  // the fleet months carry no daily rate either.
+  const narrow = { ...solo, period: { from: "2026-02-01", to: "2026-02-01" } };
+  assert.deepEqual(keysOf(buildFleetMonthly(narrow, "all")).filter((key) => key === "avg_daily_rate"), []);
+  // And by model, a lone car is pooled and the small pool withheld.
+  const rates = buildModelDailyRates(narrow, "all");
+  assert.deepEqual(rates.groups, []);
+  assert.equal(rates.other.avg_daily_rate, null);
+});
+
+test("daily rates by model need three rented cars and pool the rest", () => {
+  const rates = buildModelDailyRates(input, "all");
+  // a, b and c (Model Y) were rented; d and e are one car each.
+  assert.deepEqual(rates.groups, [{ brand: "Tesla", model: "Model Y", vehicles: 3, avg_daily_rate: 45 }]);
+  assert.deepEqual(rates.other, { label: "other", vehicles: 2, withheld: true, avg_daily_rate: null });
+});
+
+test("no marketing route names a per-car rate, owner take or plan field itself", () => {
+  // The routes only pass builder output through; a field typed straight
+  // into one would dodge the tests above.
+  const routes = ["summary", "vehicles", "vehicles/[id]", "monthly", "owner-earnings", "ratings"].map((path) =>
+    readFileSync(`app/api/agent/marketing/${path}/route.ts`, "utf8"),
+  );
+  for (const source of routes) {
+    assert.doesNotMatch(source, /avg_daily_rate|owner_net|plan_percent|earnings_plan|plan_history|commission_rate/);
+  }
 });

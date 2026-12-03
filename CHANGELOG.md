@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.95.3 - 2026-12-03
+
+### The marketing API stops giving a car's daily rate or owner take outright
+
+Taking `earnings_plan` out (v1.95.2) was not enough: other figures could still be put together to rebuild what it said (Kevin, 12-03).
+
+- **Earnings plan.** A car's `avg_daily_rate` × `rental_days` is its rent, and rent beside `gross_earnings` gives the plan. `avg_daily_rate` is gone from `/vehicles` rows and from `/monthly` (a period narrowed to one trip makes the fleet one trip). It now exists only by model, as `daily_rates_by_model` on `/vehicles`: it counts cars rented in the period, pools a model with fewer than 3 of them into `other`, and withholds `other` when it is under 3, the same rule as `/owner-earnings`.
+- **Commission.** `/vehicles/{id}` gave each month's gross beside the owner's net and charges, which gives the commission rate. Its `owner_net`, `owner_net_estimated` and `owner_unestimated_trips` are gone, monthly and yearly; `owner_costs` stays. What owners take is on `/owner-earnings`, by model, as quartiles.
+- **Not closed yet.** Exact group figures can still be combined: two queries that differ by one car (`fleet=managed` vs `all`, or a shifted `to`) subtract down to that car, a 3-car group's total rent beside each car's gross can pin each plan, and `/summary` and `/monthly` have no car-count floor, so a period holding one trip shows that trip's gross and owner net. These are reported for a decision, not fixed here.
+- **Tests.** A one-car, one-trip fixture checks that no per-car response holds that car's daily rate, rent or owner take under any key, that a narrowed `/monthly` has no daily rate, and that the lone car is pooled and withheld by model. No route file may type a rate, owner-take or plan field itself.
+
 ## v1.95.2 - 2026-12-03
 
 ### The marketing API no longer returns the earnings plan

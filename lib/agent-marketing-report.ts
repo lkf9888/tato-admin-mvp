@@ -224,7 +224,6 @@ type Tally = {
   ownerCleaning: number;
   ownerCleaningEstimated: boolean;
   unestimatedVehicles: Set<string>;
-  unestimatedTrips: number;
 };
 
 function emptyTally(): Tally {
@@ -240,7 +239,6 @@ function emptyTally(): Tally {
     ownerCleaning: 0,
     ownerCleaningEstimated: false,
     unestimatedVehicles: new Set(),
-    unestimatedTrips: 0,
   };
 }
 
@@ -261,7 +259,6 @@ function addOrder(tally: Tally, order: ReportOrder, managed: boolean) {
   }
   if (managed && order.ownerUnestimated) {
     tally.unestimatedVehicles.add(order.vehicleId);
-    tally.unestimatedTrips += 1;
   }
 }
 
@@ -338,7 +335,8 @@ function vehicleRow(
     listed_days: listed,
     utilization: utilization(tally.rentalDays, listed),
     avg_trip_days: tally.trips ? Math.round((tally.rentalDays / tally.trips) * 10) / 10 : null,
-    avg_daily_rate: tally.rentalDays ? round2(tally.rent / tally.rentalDays) : null,
+    // No avg_daily_rate here: one car's rent beside its gross gives away
+    // its earnings plan. Daily rates are by model only (buildModelDailyRates).
     gross_earnings: round2(tally.gross),
     addons: roundAddons(tally.addons),
   };
@@ -367,6 +365,52 @@ export function buildVehicleRows(input: ReportInput, fleet: "managed" | "all", s
     sort === "utilization" ? (row.utilization ?? -1) : sort === "trips" ? row.trips : row.gross_earnings;
   rows.sort((a, b) => key(b) - key(a) || a.vehicle_id.localeCompare(b.vehicle_id));
   return rows;
+}
+
+/**
+ * Average daily rate by model, never by car (Kevin, 12-03): a car's rent
+ * next to its gross gives its earnings plan away. Only cars that were
+ * rented in the period count, and a model with fewer than three of them
+ * is pooled into "other", withheld when the pool is itself under three.
+ */
+export function buildModelDailyRates(input: ReportInput, fleet: "managed" | "all") {
+  const byId = vehicleIndex(fleetVehicles(input, fleet));
+  const perCar = new Map<string, { rent: number; days: number }>();
+  for (const order of input.orders) {
+    if (order.cancelled || !byId.has(order.vehicleId) || !inPeriod(order.startKey, input.period)) continue;
+    const entry = perCar.get(order.vehicleId) ?? { rent: 0, days: 0 };
+    entry.rent += order.rent;
+    entry.days += order.rentalDays;
+    perCar.set(order.vehicleId, entry);
+  }
+  type Car = { brand: string; model: string; rent: number; days: number };
+  const groups = new Map<string, Car[]>();
+  for (const [id, entry] of perCar) {
+    if (entry.days <= 0) continue;
+    const vehicle = byId.get(id)!;
+    const key = `${vehicle.brand}\u0000${vehicle.model}`;
+    groups.set(key, [...(groups.get(key) ?? []), { brand: vehicle.brand, model: vehicle.model, ...entry }]);
+  }
+  const rate = (cars: Car[]) => {
+    const days = cars.reduce((total, car) => total + car.days, 0);
+    return round2(cars.reduce((total, car) => total + car.rent, 0) / days);
+  };
+  const shown: Array<{ brand: string; model: string; vehicles: number; avg_daily_rate: number }> = [];
+  const pooled: Car[] = [];
+  for (const cars of groups.values()) {
+    if (cars.length >= MIN_GROUP_SIZE) {
+      shown.push({ brand: cars[0].brand, model: cars[0].model, vehicles: cars.length, avg_daily_rate: rate(cars) });
+    } else pooled.push(...cars);
+  }
+  shown.sort((a, b) => b.vehicles - a.vehicles || a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model));
+  return {
+    min_group_size: MIN_GROUP_SIZE,
+    groups: shown,
+    other:
+      pooled.length >= MIN_GROUP_SIZE
+        ? { label: "other", vehicles: pooled.length, avg_daily_rate: rate(pooled) }
+        : { label: "other", vehicles: pooled.length, withheld: pooled.length > 0, avg_daily_rate: null },
+  };
 }
 
 // ---------------------------------------------------------------- monthly
@@ -493,14 +537,14 @@ export function buildFleetMonthly(input: ReportInput, fleet: "managed" | "all") 
       cancelled: tally.cancelled,
       rental_days: tally.rentalDays,
       utilization: utilization(tally.rentalDays, listed),
-      avg_daily_rate: tally.rentalDays ? round2(tally.rent / tally.rentalDays) : null,
+      // No avg_daily_rate: a narrow period makes it one trip's, and beside
+      // gross that gives the plan away. It is on /vehicles, by model.
       gross_earnings: round2(tally.gross),
       addons: roundAddons(tally.addons),
       owner_net: round2(tally.ownerNet + (ledgerByMonth.get(month) ?? 0)),
       owner_net_estimated: round2(tally.ownerEstimated),
       owner_unestimated_vehicles: tally.unestimatedVehicles.size,
       _listed: listed,
-      _rent: tally.rent,
       _unestimated: tally.unestimatedVehicles,
     };
   });
@@ -521,7 +565,6 @@ export function buildFleetMonthly(input: ReportInput, fleet: "managed" | "all") 
       cancelled: sum((row) => row.cancelled),
       rental_days: rentalDays,
       utilization: utilization(rentalDays, sum((row) => row._listed)),
-      avg_daily_rate: rentalDays ? round2(sum((row) => row._rent) / rentalDays) : null,
       gross_earnings: round2(sum((row) => row.gross_earnings)),
       addons: roundAddons(addons),
       owner_net: round2(sum((row) => row.owner_net)),
@@ -531,9 +574,8 @@ export function buildFleetMonthly(input: ReportInput, fleet: "managed" | "all") 
   });
 
   return {
-    monthly: rows.map(({ _listed, _rent, _unestimated, ...row }) => {
+    monthly: rows.map(({ _listed, _unestimated, ...row }) => {
       void _listed;
-      void _rent;
       void _unestimated;
       return row;
     }),
@@ -601,11 +643,9 @@ export function buildVehicleDetail(input: ReportInput, vehicleId: string) {
         utilization: utilization(tally.rentalDays, listed),
         gross_earnings: round2(tally.gross),
         owner_costs: ownerCosts,
-        owner_net: vehicle.managed ? round2(tally.ownerNet + charged) : null,
-        owner_net_estimated: vehicle.managed ? round2(tally.ownerEstimated) : null,
-        // Trips whose owner share is left out of owner_net: no ledger rows
-        // and no commission terms to estimate from.
-        owner_unestimated_trips: vehicle.managed ? tally.unestimatedTrips : null,
+        // No owner_net for one car (Kevin, 12-03): beside its gross and
+        // charges it gives the commission rate away. Owners' take is on
+        // /owner-earnings, by model, as quartiles.
       };
     })
     // Months before the car was listed say nothing.
@@ -618,28 +658,17 @@ export function buildVehicleDetail(input: ReportInput, vehicleId: string) {
         (month.owner_costs.other_charged?.amount ?? 0) !== 0,
     );
 
-  const years = new Map<number, { gross: number; owner: number; estimated: number; unestimated: number }>();
+  const years = new Map<number, number>();
   for (const month of monthly) {
     const year = Number(month.month.slice(0, 4));
-    const entry = years.get(year) ?? { gross: 0, owner: 0, estimated: 0, unestimated: 0 };
-    entry.gross += month.gross_earnings;
-    entry.owner += month.owner_net ?? 0;
-    entry.estimated += month.owner_net_estimated ?? 0;
-    entry.unestimated += month.owner_unestimated_trips ?? 0;
-    years.set(year, entry);
+    years.set(year, (years.get(year) ?? 0) + month.gross_earnings);
   }
 
   return {
     ...row,
     managed: vehicle.managed,
     monthly,
-    yearly: [...years.entries()].map(([year, entry]) => ({
-      year,
-      gross_earnings: round2(entry.gross),
-      owner_net: vehicle.managed ? round2(entry.owner) : null,
-      owner_net_estimated: vehicle.managed ? round2(entry.estimated) : null,
-      owner_unestimated_trips: vehicle.managed ? entry.unestimated : null,
-    })),
+    yearly: [...years.entries()].map(([year, gross]) => ({ year, gross_earnings: round2(gross) })),
   };
 }
 

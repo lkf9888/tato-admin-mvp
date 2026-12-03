@@ -56,7 +56,7 @@ export function AgentSetupPanel({
   title: string;
 }) {
   const router = useRouter();
-  const [mintedRead, setMintedRead] = useState<{ token: string; write: boolean } | null>(null);
+  const [mintedRead, setMintedRead] = useState<{ token: string; write: boolean; marketing?: boolean } | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [busyRead, setBusyRead] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
@@ -90,6 +90,28 @@ export function AgentSetupPanel({
       const data = (await response.json()) as { token?: string };
       if (data.token) {
         setMintedRead({ token: data.token, write });
+        router.refresh();
+      }
+    } finally {
+      setBusyRead(false);
+    }
+  }
+
+  /** Aggregates only, for a marketing assistant: `marketing:read` and
+   *  nothing else, so it cannot reach orders or guests. Never combined
+   *  with the ticks above. */
+  async function mintMarketingToken() {
+    if (busyRead) return;
+    setBusyRead(true);
+    try {
+      const response = await fetch("/api/agent/tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "营销只读（只有汇总数据）", scopes: ["marketing:read"] }),
+      });
+      const data = (await response.json()) as { token?: string };
+      if (data.token) {
+        setMintedRead({ token: data.token, write: false, marketing: true });
         router.refresh();
       }
     } finally {
@@ -149,7 +171,7 @@ export function AgentSetupPanel({
         {mintedRead ? (
           <div className="mt-2 rounded-md border border-[var(--brand)] bg-[var(--brand-soft)] p-3">
             <p className="text-[11px] font-bold text-[var(--brand)]">
-              {mintedRead.write ? "读写令牌" : "只读令牌"} · 现在复制，之后无法再看到
+              {mintedRead.marketing ? "营销只读令牌" : mintedRead.write ? "读写令牌" : "只读令牌"} · 现在复制，之后无法再看到
             </p>
             <code className="mt-1 block select-all break-all text-[12px] text-[var(--ink)]">
               {mintedRead.token}
@@ -202,6 +224,25 @@ export function AgentSetupPanel({
             >
               签发读写令牌
             </button>
+          </div>
+          <div className="mt-2 rounded-md border border-[var(--line)] p-2.5">
+            <div className="tap-row flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0">
+                <span className="block text-[12.5px] font-bold text-[var(--ink)]">营销只读令牌</span>
+                <span className="block text-[11.5px] leading-4 text-[var(--ink-soft)]">
+                  只能读 /api/agent/marketing 下的汇总数据：车队、每台车（只有品牌车型年份）、每月走势、车主收入的中位数。
+                  读不到订单、客人、车牌和车主；上面两个勾选对它不起作用。
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={mintMarketingToken}
+                disabled={busyRead}
+                className="tap-press shrink-0 rounded-md border border-[var(--line-strong)] bg-white px-3 py-2 text-[12.5px] font-bold text-[var(--ink-mid)] disabled:opacity-50"
+              >
+                签发营销只读令牌
+              </button>
+            </div>
           </div>
           </>
         )}

@@ -841,6 +841,7 @@ export const guides: Guide[] = [
         steps: [
           "Press 「签发只读令牌」 (read-only) or 「签发读写令牌」 (read-write). Read-only reads trips, amounts, owner terms and ledgers; read-write can also import Turo trips and write Turo conversations. A token is shown once, so copy it straight away.",
           "Both can read e-signature contracts and contract templates. Two more permissions are ticked on their own before issuing: 「允许修改 AI 消息模板」 lets the agent edit the AI message library; 「允许发送电子合同」 lets it send a contract from a template. The first signer is emailed at once and a sent contract cannot be recalled, only voided on the contracts page; every send is in the activity log.",
+          "「签发营销只读令牌」 is for a marketing assistant: it reads only the aggregates under /api/agent/marketing (fleet totals, each car's make, model and year, monthly trends, owners' median income), never orders, guests, plates or owners, at most 60 calls a minute.",
           "「复制 curl」 (copy curl) gives a test command to try the token with. Issued tokens are listed below; if one is lost or no longer needed, 「吊销」 (revoke) it and issue another.",
         ],
       },

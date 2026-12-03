@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.95.0 - 2026-12-03
+
+### A marketing assistant can read fleet aggregates, and nothing that identifies anyone
+
+Phase one of the 2026-12-03 read-only data plan, for the Xiaohongshu marketing assistant: six GET endpoints under `/api/agent/marketing`, behind a new token scope `marketing:read`.
+
+- **Endpoints:** `/summary` (cars, rental days, trips, cancellations, gross and owner earnings), `/vehicles` (per car, `sort=earnings|utilization|trips`, `limit` ≤ 200, `cursor`), `/vehicles/{id}` (monthly and yearly, with owner costs), `/monthly` (the fleet by month and year), `/owner-earnings` (owners' monthly net by model: p25, median, p75), `/ratings` (placeholder). Common `from`/`to` by trip start date and `fleet=managed|all`, managed by default. `GET /api/agent/marketing` describes them all, since this token cannot reach the main catalogue.
+- **The scope opens these paths and nothing else.** No valid token is 401; a valid token without `marketing:read` is 403; any method but GET is 403; 60 calls a minute per token, then 429 with `Retry-After`. Not `read`, which reaches orders and so guests' names and phones. Issued from its own button on the API page ("签发营销只读令牌"), never combined with another scope.
+- **Privacy at the query.** Every query names its columns, and none is a guest's details, a plate, a VIN, a location or anything about the owner but an id. Turo's raw CSV row, which holds the guest's name, is never read: SQLite extracts only its `financials` and `Trip days`. Cars come back as internal id, make, model and year. Owner income by model pools models under three cars into "other", withheld when that is itself under three; no commission rate is returned. A test checks both that no response key names such a field and that the loader selects none.
+- **Definitions:** gross is Turo's Total earnings via `getOrderNetEarning`; add-ons come from `getOrderFeeLines`; deleted trips (archived and cancelled) are excluded, cancelled ones counted; listed from the first trip, until today or an archived car's last return; utilisation is rental days over listed days, capped at 1. Owner net is read from the owner ledger where it has been written, and otherwise estimated from the commission terms and the cleaning fee, reported separately as `*_estimated`. Owner costs the operator does not see (insurance, depreciation, maintenance, repairs) are estimates from the valuation model's `costs.ts`, marked `estimated: true`; the rest are null until recorded. The earnings plan is inferred per trip from its own figures by the ledger's existing `inferTripPlanPercent` (Turo exports no plan column) and returned as `{ plan_percent, estimated: true }`; `plan_history` lists each inferred change, a single misread trip between two runs of the same plan folded in. No commission rate is returned.
+
 ## v1.94.1 - 2026-11-27
 
 ### Agents can read contracts and, with their own permission, send one

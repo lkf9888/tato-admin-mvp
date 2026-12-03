@@ -36,7 +36,19 @@ import { prisma } from "@/lib/prisma";
 // `contracts:send` sends an e-signature contract: the first signer is
 // emailed at once and the send cannot be taken back, only voided on the
 // contracts page. Its own tick for the same reason (v1.94.0).
-export const AGENT_SCOPES = ["read", "messages:write", "orders:write", "templates:write", "contracts:send"] as const;
+//
+// `marketing:read` is the opposite end: aggregates only, for a marketing
+// assistant. It opens `/api/agent/marketing/*` and nothing else -- not
+// `read`, which reaches orders and therefore guests' names and phones.
+// Issued on its own, never combined with another scope in the UI.
+export const AGENT_SCOPES = [
+  "read",
+  "messages:write",
+  "orders:write",
+  "templates:write",
+  "contracts:send",
+  "marketing:read",
+] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 
 function hashToken(token: string) {
@@ -91,6 +103,17 @@ export async function authenticateAgent(
   request: Request,
   required: AgentScope,
 ): Promise<AgentContext | null> {
+  const resolved = await resolveAgentToken(request);
+  if (!resolved || !resolved.scopes.includes(required)) return null;
+  return touchAgentToken(resolved);
+}
+
+/**
+ * The caller's token and its scopes, without checking any scope and
+ * without recording use. For endpoints that answer "valid token, wrong
+ * scope" (403) differently from "no valid token" (401).
+ */
+export async function resolveAgentToken(request: Request): Promise<AgentContext | null> {
   const header = request.headers.get("authorization") ?? "";
   const token = header.replace(/^Bearer\s+/i, "").trim();
   if (!token.startsWith("tato_")) return null;
@@ -103,8 +126,17 @@ export async function authenticateAgent(
   const stored = Buffer.from(record.tokenHash, "utf8");
   if (supplied.length !== stored.length || !timingSafeEqual(supplied, stored)) return null;
 
-  const scopes = record.scopes.split(",").filter(Boolean) as AgentScope[];
-  if (!scopes.includes(required)) return null;
+  return {
+    workspaceId: record.workspaceId,
+    tokenId: record.id,
+    name: record.name,
+    scopes: record.scopes.split(",").filter(Boolean) as AgentScope[],
+  };
+}
+
+/** Record that a token was used, and hand its context back. */
+export async function touchAgentToken(context: AgentContext): Promise<AgentContext> {
+  const record = { id: context.tokenId };
 
   // Best-effort: a failed write here must not fail the request it is
   // recording.
@@ -112,12 +144,7 @@ export async function authenticateAgent(
     .update({ where: { id: record.id }, data: { lastUsedAt: new Date() } })
     .catch(() => null);
 
-  return {
-    workspaceId: record.workspaceId,
-    tokenId: record.id,
-    name: record.name,
-    scopes,
-  };
+  return context;
 }
 
 /** Stable id for a message the page did not give one to. Content-based,

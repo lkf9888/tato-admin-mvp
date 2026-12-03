@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+import {
+  buildFleetMonthly,
+  buildOwnerEarnings,
+  buildSummary,
+  buildVehicleDetail,
+  buildVehicleRows,
+  emptyAddons,
+  inferPlanHistory,
+  quantile,
+  type ReportInput,
+  type ReportOrder,
+} from "../lib/agent-marketing-report";
+
+/**
+ * The marketing API must never hand out anything that identifies a
+ * guest, an owner or a car. Two layers are checked: no response key
+ * names such a field, and the loader's queries never select one.
+ */
+const FORBIDDEN = /name|phone|email|plate|vin|address|location|renter|guest|owner_id|spot|note/i;
+
+function keysOf(value: unknown, out: string[] = []): string[] {
+  if (Array.isArray(value)) value.forEach((item) => keysOf(item, out));
+  else if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      out.push(key);
+      keysOf(child, out);
+    }
+  }
+  return out;
+}
+
+function order(partial: Partial<ReportOrder> & Pick<ReportOrder, "vehicleId" | "startKey">): ReportOrder {
+  return {
+    endKey: partial.startKey,
+    cancelled: false,
+    gross: 100,
+    rent: 90,
+    rentalDays: 2,
+    addons: { ...emptyAddons(), delivery: 10 },
+    ownerNet: 60,
+    ownerCleaning: 0,
+    ownerEstimated: false,
+    planPercent: null,
+    ...partial,
+  };
+}
+
+const vehicles = ["a", "b", "c", "d", "e"].map((id, index) => ({
+  id: `veh_${id}`,
+  brand: index < 3 ? "Tesla" : "Toyota",
+  model: index < 3 ? "Model Y" : index === 3 ? "Corolla" : "RAV4",
+  year: 2022,
+  isArchived: id === "e",
+  managed: id !== "d",
+  catalog: null,
+}));
+
+const input: ReportInput = {
+  vehicles,
+  orders: [
+    order({ vehicleId: "veh_a", startKey: "2026-01-05" }),
+    order({ vehicleId: "veh_a", startKey: "2026-02-10", cancelled: true, rentalDays: 0, gross: 25, ownerNet: 0 }),
+    order({ vehicleId: "veh_b", startKey: "2026-01-02", ownerEstimated: true, ownerNet: 70 }),
+    order({ vehicleId: "veh_c", startKey: "2025-12-20" }),
+    order({ vehicleId: "veh_d", startKey: "2026-01-15", ownerNet: null }),
+    order({ vehicleId: "veh_e", startKey: "2025-11-01", endKey: "2025-11-03" }),
+  ],
+  ledger: [{ vehicleId: "veh_a", dateKey: "2026-01-31", amount: -20 }],
+  period: { from: null, to: null },
+  todayKey: "2026-03-01",
+};
+
+test("no marketing response carries an identifying key", () => {
+  const responses = [
+    buildSummary(input, "managed"),
+    buildSummary(input, "all"),
+    buildVehicleRows(input, "all", "earnings"),
+    buildVehicleDetail(input, "veh_a"),
+    buildFleetMonthly(input, "all"),
+    buildOwnerEarnings(input),
+  ];
+  for (const response of responses) {
+    const leaked = keysOf(response).filter((key) => FORBIDDEN.test(key));
+    assert.deepEqual(leaked, [], `identifying keys in response: ${leaked.join(", ")}`);
+  }
+});
+
+test("the loader selects no identifying column and never the raw CSV row", () => {
+  const source = readFileSync(new URL("../lib/agent-marketing.ts", import.meta.url), "utf8");
+  // Every column named in a Prisma select.
+  const selected = [...source.matchAll(/select:\s*\{([^}]*)\}/g)].flatMap((match) =>
+    [...match[1].matchAll(/(\w+):\s*true/g)].map((column) => column[1]),
+  );
+  assert.ok(selected.length > 10, "expected to find the select clauses");
+  const banned = /renter|phone|email|address|plate|vin|location|spot|handover|nickname|notes?$|^name$|turoListingName|pickupPassword|sourceMetadata/i;
+  assert.deepEqual(selected.filter((column) => banned.test(column)), []);
+  // No findMany without a select (which would load every column).
+  for (const call of source.matchAll(/\.findMany\(\{([\s\S]*?)\n {4}\}\)/g)) {
+    assert.match(call[1], /select:/, "findMany without select");
+  }
+  // sourceMetadata only through json_extract of financials / Trip days.
+  const extracts = [...source.matchAll(/json_extract\("sourceMetadata", '([^']+)'\)/g)].map((m) => m[1]);
+  assert.deepEqual(extracts.sort(), ['$.financials', '$.rawRow."Trip days"'].sort());
+});
+
+test("summary counts follow the agreed definitions", () => {
+  const summary = buildSummary(input, "managed");
+  // d is not managed; e is archived but its history counts.
+  assert.equal(summary.vehicles_total, 4);
+  assert.equal(summary.trips_total, 4);
+  assert.equal(summary.trips_cancelled, 1);
+  assert.equal(summary.rental_days_total, 8);
+  assert.equal(summary.gross_earnings_total, 425);
+  // 60 + 0 + 70 + 60 + 60 ledger rows, plus the -20 standalone charge.
+  assert.equal(summary.owner_earnings_total, 230);
+  assert.equal(summary.owner_earnings_estimated, 70);
+});
+
+test("period filters by trip start date", () => {
+  const january = buildSummary({ ...input, period: { from: "2026-01-01", to: "2026-01-31" } }, "all");
+  assert.equal(january.trips_total, 3);
+  assert.equal(january.vehicles_active, 3);
+});
+
+test("owner earnings pool small models and withhold a small pool", () => {
+  const result = buildOwnerEarnings(input);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].model, "Model Y");
+  assert.equal(result.groups[0].vehicles, 3);
+  // Only e (RAV4) is left among managed cars: under 3, withheld.
+  assert.equal(result.other.monthly_owner_net, null);
+  assert.ok(!keysOf(result).includes("rate"), "no commission rate");
+});
+
+test("utilisation is capped and archived cars stop at their last return", () => {
+  const rows = buildVehicleRows(input, "all", "utilization");
+  const e = rows.find((row) => row.vehicle_id === "veh_e")!;
+  assert.equal(e.listed_days, 3);
+  assert.ok(rows.every((row) => row.utilization == null || row.utilization <= 1));
+});
+
+test("quantile interpolates", () => {
+  assert.equal(quantile([1, 2, 3, 4], 0.5), 2.5);
+  assert.equal(quantile([], 0.5), null);
+});
+
+test("plan history folds a single misread trip and marks every step estimated", () => {
+  const trips = [65, 65, 75, 65, 65, 75, 75].map((planPercent, index) =>
+    order({ vehicleId: "veh_a", startKey: `2026-01-${String(index + 1).padStart(2, "0")}`, planPercent }),
+  );
+  const history = inferPlanHistory(trips);
+  assert.deepEqual(
+    history.map((step) => [step.effective_from, step.plan_percent, step.trips, step.estimated]),
+    [
+      ["2026-01-01", 65, 5, true],
+      ["2026-01-06", 75, 2, true],
+    ],
+  );
+});
+
+test("a car whose first trip has not started is not on the books", () => {
+  const rows = buildVehicleRows(
+    { ...input, orders: [...input.orders, order({ vehicleId: "veh_d", startKey: "2026-04-01" })].filter((o) => o.vehicleId !== "veh_d" || o.startKey > "2026-03-01") },
+    "all",
+    "earnings",
+  );
+  assert.equal(rows.find((row) => row.vehicle_id === "veh_d"), undefined);
+});
+
+test("a charge before the first trip opens the month and reaches the yearly total", () => {
+  const withEarlyCharge = { ...input, ledger: [...input.ledger, { vehicleId: "veh_c", dateKey: "2025-10-15", amount: -100 }] };
+  const detail = buildVehicleDetail(withEarlyCharge, "veh_c")!;
+  assert.equal(detail.monthly[0].month, "2025-10");
+  assert.equal(detail.yearly.find((y) => y.year === 2025)!.owner_net, -40);
+  const fleet = buildFleetMonthly(withEarlyCharge, "managed");
+  assert.equal(fleet.monthly[0].month, "2025-10");
+});
+
+test("a fleet of one still counts an early charge tied to no car", () => {
+  const one = {
+    ...input,
+    vehicles: input.vehicles.filter((v) => v.id === "veh_a"),
+    orders: input.orders.filter((o) => o.vehicleId === "veh_a"),
+    ledger: [{ vehicleId: null, dateKey: "2025-12-01", amount: -100 }],
+  };
+  assert.equal(buildFleetMonthly(one, "managed").monthly[0].month, "2025-12");
+});

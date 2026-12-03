@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.95.2 - 2026-12-03
+
+### The marketing API no longer returns the earnings plan
+
+`earnings_plan` (`plan_percent`) is gone from `/vehicles` and `/vehicles/{id}`, and `plan_history` from `/vehicles/{id}`: an earnings plan lets anyone work back the commission, and that stays private (Kevin, 12-03). The index no longer documents it, and the privacy test now fails if any of the three keys comes back. Owner figures are unchanged: the plan was never part of their estimate. The index's `avg_daily_rate` note now says discounts are subtracted by amount, which is what the code already did.
+
 ## v1.95.1 - 2026-12-03
 
 ### The marketing API no longer guesses an owner's share when there is nothing to guess from

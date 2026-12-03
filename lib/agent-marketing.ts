@@ -14,7 +14,7 @@ import {
   type ReportVehicle,
 } from "@/lib/agent-marketing-report";
 import { BOOKING_TIME_ZONE } from "@/lib/booking-time";
-import { getOrderFeeLines, inferTripPlanPercent } from "@/lib/ledger-policy";
+import { getOrderFeeLines } from "@/lib/ledger-policy";
 import { resolveCleaningFee, resolveCommission } from "@/lib/owner-commission";
 import { prisma } from "@/lib/prisma";
 import { matchCatalogVehicle } from "@/lib/rental-estimate/daily-rate";
@@ -111,8 +111,7 @@ export async function loadMarketingInput(
     prisma.order.findMany({
       // Deleted trips are archived *and* cancelled; nothing else is gone.
       where: { workspaceId, NOT: { isArchived: true, status: OrderStatus.cancelled } },
-      // Oldest first, so trips on the same day keep their real order
-      // when the earnings plan is read back from them.
+      // Oldest first, with id as a tiebreak, so every report is stable.
       orderBy: [{ pickupDatetime: "asc" }, { id: "asc" }],
       select: {
         id: true,
@@ -257,9 +256,6 @@ export async function loadMarketingInput(
       ownerCleaning,
       ownerEstimated,
       ownerUnestimated,
-      // Read back from the trip's own export row (Turo writes no plan
-      // column); cancelled trips carry too little to read it from.
-      planPercent: cancelled ? null : inferTripPlanPercent(metadata),
     });
   }
 

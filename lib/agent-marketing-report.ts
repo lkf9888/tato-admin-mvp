@@ -22,8 +22,8 @@
  *     terms and reported separately as estimated. A car with neither a
  *     commission rate nor an owner rule is not estimated at all: those
  *     trips are left out of owner figures and the cars counted.
- *   - The earnings plan is inferred per trip from its own figures
- *     (inferTripPlanPercent) and always marked estimated.
+ *   - No earnings plan is returned: the commission can be worked back
+ *     from it, and that stays private (Kevin, 12-03).
  */
 import type { Segment } from "@/lib/rental-estimate";
 import { estimateVehicleValue } from "@/lib/rental-estimate";
@@ -108,9 +108,6 @@ export type ReportOrder = {
   /** A managed car's trip with no ledger rows and no commission terms to
    *  estimate from: its owner share is left out (ownerNet null). */
   ownerUnestimated: boolean;
-  /** The Turo earnings plan this trip ran on, inferred from its own
-   *  figures, or null when they do not say. */
-  planPercent: number | null;
 };
 
 /** A ledger row not tied to a trip: recurring expenses, adjustments. */
@@ -318,43 +315,6 @@ export function buildSummary(input: ReportInput, fleet: "managed" | "all") {
   };
 }
 
-// ---------------------------------------------------------- earnings plan
-
-export type PlanChange = { effective_from: string; plan_percent: number; trips: number; estimated: true };
-
-/**
- * A car's earnings plan over time, inferred trip by trip. One odd trip
- * between two runs of the same plan is a misreading, not a change, so it
- * is folded into its neighbours.
- */
-export function inferPlanHistory(orders: ReportOrder[]): PlanChange[] {
-  // Stable sort: trips on the same day keep the loader's order, which is
-  // by start time.
-  const read = orders
-    .filter((order) => order.planPercent != null)
-    .sort((a, b) => a.startKey.localeCompare(b.startKey));
-  const runs: PlanChange[] = [];
-  for (const order of read) {
-    const last = runs[runs.length - 1];
-    if (last && last.plan_percent === order.planPercent) last.trips += 1;
-    else runs.push({ effective_from: order.startKey, plan_percent: order.planPercent!, trips: 1, estimated: true });
-  }
-  for (let index = 1; index < runs.length - 1; ) {
-    const [before, run, after] = [runs[index - 1], runs[index], runs[index + 1]];
-    if (run.trips === 1 && before.plan_percent === after.plan_percent) {
-      before.trips += run.trips + after.trips;
-      runs.splice(index, 2);
-    } else index += 1;
-  }
-  return runs;
-}
-
-/** The plan in force at the end of the history, marked as inferred. */
-export function currentPlan(history: PlanChange[]) {
-  const last = history[history.length - 1];
-  return last ? { plan_percent: last.plan_percent, estimated: true as const } : null;
-}
-
 // --------------------------------------------------------------- vehicles
 
 export type VehicleRow = ReturnType<typeof vehicleRow>;
@@ -364,7 +324,6 @@ function vehicleRow(
   tally: Tally,
   window: { listedOn: string; until: string } | undefined,
   period: ReportPeriod,
-  plan: ReturnType<typeof currentPlan>,
 ) {
   const listed = listedDaysIn(window, period.from, period.to);
   return {
@@ -373,7 +332,6 @@ function vehicleRow(
     model: vehicle.model,
     year: vehicle.year,
     listed_on: window?.listedOn ?? null,
-    earnings_plan: plan,
     trips: tally.trips,
     cancelled: tally.cancelled,
     rental_days: tally.rentalDays,
@@ -386,11 +344,6 @@ function vehicleRow(
   };
 }
 
-/** Trips up to the period's end: what the plan "as of then" is read from. */
-function planTrips(orders: ReportOrder[], period: ReportPeriod) {
-  return period.to ? orders.filter((order) => order.startKey <= period.to!) : orders;
-}
-
 export const VEHICLE_SORTS = ["earnings", "utilization", "trips"] as const;
 export type VehicleSort = (typeof VEHICLE_SORTS)[number];
 
@@ -398,9 +351,7 @@ export function buildVehicleRows(input: ReportInput, fleet: "managed" | "all", s
   const vehicles = fleetVehicles(input, fleet);
   const windows = listingWindows(input);
   const tallies = new Map<string, Tally>();
-  const tripsByVehicle = new Map<string, ReportOrder[]>();
   for (const order of input.orders) {
-    tripsByVehicle.set(order.vehicleId, [...(tripsByVehicle.get(order.vehicleId) ?? []), order]);
     if (!inPeriod(order.startKey, input.period)) continue;
     let tally = tallies.get(order.vehicleId);
     if (!tally) tallies.set(order.vehicleId, (tally = emptyTally()));
@@ -410,17 +361,7 @@ export function buildVehicleRows(input: ReportInput, fleet: "managed" | "all", s
   const rows = vehicles
     // A car with no trips at all is not listed anywhere yet.
     .filter((vehicle) => windows.has(vehicle.id))
-    .map((vehicle) =>
-      vehicleRow(
-        vehicle,
-        tallies.get(vehicle.id) ?? emptyTally(),
-        windows.get(vehicle.id),
-        input.period,
-        // The plan as of the period's end, so a past period shows the plan
-        // it ran on rather than today's.
-        currentPlan(inferPlanHistory(planTrips(tripsByVehicle.get(vehicle.id) ?? [], input.period))),
-      ),
-    );
+    .map((vehicle) => vehicleRow(vehicle, tallies.get(vehicle.id) ?? emptyTally(), windows.get(vehicle.id), input.period));
 
   const key = (row: VehicleRow) =>
     sort === "utilization" ? (row.utilization ?? -1) : sort === "trips" ? row.trips : row.gross_earnings;
@@ -611,8 +552,7 @@ export function buildVehicleDetail(input: ReportInput, vehicleId: string) {
 
   const total = emptyTally();
   for (const order of own) if (inPeriod(order.startKey, input.period)) addOrder(total, order, false);
-  const history = inferPlanHistory(own);
-  const row = vehicleRow(vehicle, total, window, input.period, currentPlan(inferPlanHistory(planTrips(own, input.period))));
+  const row = vehicleRow(vehicle, total, window, input.period);
 
   const months = monthsFor(input, new Set([vehicle.id]), "vehicle");
   const tallies = new Map(months.map((month) => [month, emptyTally()]));
@@ -700,9 +640,6 @@ export function buildVehicleDetail(input: ReportInput, vehicleId: string) {
       owner_net_estimated: vehicle.managed ? round2(entry.estimated) : null,
       owner_unestimated_trips: vehicle.managed ? entry.unestimated : null,
     })),
-    // The whole history, not just the period: when the plan changed is
-    // context for any period.
-    plan_history: history,
   };
 }
 

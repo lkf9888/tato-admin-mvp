@@ -9,7 +9,6 @@ import {
   buildVehicleDetail,
   buildVehicleRows,
   emptyAddons,
-  inferPlanHistory,
   quantile,
   type ReportInput,
   type ReportOrder,
@@ -44,7 +43,6 @@ function order(partial: Partial<ReportOrder> & Pick<ReportOrder, "vehicleId" | "
     ownerNet: 60,
     ownerCleaning: 0,
     ownerEstimated: false,
-    planPercent: null,
     ownerUnestimated: false,
     ...partial,
   };
@@ -149,18 +147,23 @@ test("quantile interpolates", () => {
   assert.equal(quantile([], 0.5), null);
 });
 
-test("plan history folds a single misread trip and marks every step estimated", () => {
-  const trips = [65, 65, 75, 65, 65, 75, 75].map((planPercent, index) =>
-    order({ vehicleId: "veh_a", startKey: `2026-01-${String(index + 1).padStart(2, "0")}`, planPercent }),
-  );
-  const history = inferPlanHistory(trips);
-  assert.deepEqual(
-    history.map((step) => [step.effective_from, step.plan_percent, step.trips, step.estimated]),
-    [
-      ["2026-01-01", 65, 5, true],
-      ["2026-01-06", 75, 2, true],
-    ],
-  );
+test("no response carries the earnings plan, which gives the commission away", () => {
+  const responses = [
+    buildSummary(input, "all"),
+    buildVehicleRows(input, "all", "earnings"),
+    buildVehicleDetail(input, "veh_a"),
+    buildFleetMonthly(input, "all"),
+    buildOwnerEarnings(input),
+  ];
+  const banned = new Set(["plan_percent", "earnings_plan", "plan_history"]);
+  for (const response of responses) {
+    const leaked = keysOf(response).filter((key) => banned.has(key) || /plan|commission/i.test(key));
+    assert.deepEqual(leaked, [], `plan keys in response: ${leaked.join(", ")}`);
+  }
+  const index = readFileSync("app/api/agent/marketing/route.ts", "utf8");
+  for (const key of banned) assert.ok(!index.includes(key), `${key} still documented in the index`);
+  const loader = readFileSync("lib/agent-marketing.ts", "utf8");
+  assert.ok(!loader.includes("inferTripPlanPercent"), "the loader still reads the plan");
 });
 
 test("a car whose first trip has not started is not on the books", () => {

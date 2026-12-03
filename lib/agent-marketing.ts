@@ -206,8 +206,13 @@ export async function loadMarketingInput(
     let ownerNet: number | null = null;
     let ownerCleaning = 0;
     let ownerEstimated = false;
+    let ownerUnestimated = false;
     if (vehicle.ownerId) {
       const written = byOrder.get(order.id);
+      // Synced with no rows is the ledger's own answer (the sync ran and
+      // wrote nothing), and a cancelled trip never gets rows -- the
+      // ledger pays owners nothing for one -- so both are known zeros, not
+      // estimates, whatever the car's commission terms.
       if (written || order.ownerLedgerSyncedAt) {
         ownerNet = written?.net ?? 0;
         ownerCleaning = written?.cleaning ?? 0;
@@ -219,14 +224,23 @@ export async function loadMarketingInput(
           order.pickupDatetime,
           vehicle.ownerCommissionRate,
         );
+        // No commission rate on the car and no rule for the owner: there is
+        // nothing to estimate from, and guessing 0% would credit the owner
+        // the whole trip. Left out and counted instead (Kevin, 12-03).
+        const unknownTerms = terms.ruleId == null && vehicle.ownerCommissionRate == null;
         const finished = order.status === OrderStatus.completed || order.returnDatetime.getTime() <= now.getTime();
         ownerCleaning = finished
           ? resolveCleaningFee(cleaningByVehicle.get(vehicle.id) ?? [], order.pickupDatetime, vehicle.cleaningFee)
               .amount
           : 0;
-        // Negative earnings (a refund) stay negative, as the ledger would.
-        ownerNet = round2(gross * (1 - terms.rate) - ownerCleaning);
-        ownerEstimated = true;
+        if (unknownTerms) {
+          ownerCleaning = 0;
+          ownerUnestimated = true;
+        } else {
+          // Negative earnings (a refund) stay negative, as the ledger would.
+          ownerNet = round2(gross * (1 - terms.rate) - ownerCleaning);
+          ownerEstimated = true;
+        }
       }
     }
 
@@ -242,6 +256,7 @@ export async function loadMarketingInput(
       ownerNet,
       ownerCleaning,
       ownerEstimated,
+      ownerUnestimated,
       // Read back from the trip's own export row (Turo writes no plan
       // column); cancelled trips carry too little to read it from.
       planPercent: cancelled ? null : inferTripPlanPercent(metadata),

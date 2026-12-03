@@ -19,7 +19,9 @@
  *   - Utilisation is rented days over listed days, capped at 1.
  *   - The owner's share comes from the owner ledger where one has been
  *     written for the trip; otherwise it is estimated from the commission
- *     terms and reported separately as estimated.
+ *     terms and reported separately as estimated. A car with neither a
+ *     commission rate nor an owner rule is not estimated at all: those
+ *     trips are left out of owner figures and the cars counted.
  *   - The earnings plan is inferred per trip from its own figures
  *     (inferTripPlanPercent) and always marked estimated.
  */
@@ -103,6 +105,9 @@ export type ReportOrder = {
   ownerNet: number | null;
   ownerCleaning: number;
   ownerEstimated: boolean;
+  /** A managed car's trip with no ledger rows and no commission terms to
+   *  estimate from: its owner share is left out (ownerNet null). */
+  ownerUnestimated: boolean;
   /** The Turo earnings plan this trip ran on, inferred from its own
    *  figures, or null when they do not say. */
   planPercent: number | null;
@@ -221,6 +226,8 @@ type Tally = {
   ownerEstimated: number;
   ownerCleaning: number;
   ownerCleaningEstimated: boolean;
+  unestimatedVehicles: Set<string>;
+  unestimatedTrips: number;
 };
 
 function emptyTally(): Tally {
@@ -235,6 +242,8 @@ function emptyTally(): Tally {
     ownerEstimated: 0,
     ownerCleaning: 0,
     ownerCleaningEstimated: false,
+    unestimatedVehicles: new Set(),
+    unestimatedTrips: 0,
   };
 }
 
@@ -252,6 +261,10 @@ function addOrder(tally: Tally, order: ReportOrder, managed: boolean) {
     if (order.ownerEstimated) tally.ownerEstimated += order.ownerNet;
     tally.ownerCleaning += order.ownerCleaning;
     if (order.ownerEstimated && order.ownerCleaning) tally.ownerCleaningEstimated = true;
+  }
+  if (managed && order.ownerUnestimated) {
+    tally.unestimatedVehicles.add(order.vehicleId);
+    tally.unestimatedTrips += 1;
   }
 }
 
@@ -299,6 +312,9 @@ export function buildSummary(input: ReportInput, fleet: "managed" | "all") {
     gross_earnings_total: round2(tally.gross),
     owner_earnings_total: round2(tally.ownerNet + ledgerExtra),
     owner_earnings_estimated: round2(tally.ownerEstimated),
+    // Managed cars with trips whose owner share could not be estimated
+    // (no commission rate, no rule); those trips are in neither figure above.
+    owner_earnings_unestimated_vehicles: tally.unestimatedVehicles.size,
   };
 }
 
@@ -541,8 +557,10 @@ export function buildFleetMonthly(input: ReportInput, fleet: "managed" | "all") 
       addons: roundAddons(tally.addons),
       owner_net: round2(tally.ownerNet + (ledgerByMonth.get(month) ?? 0)),
       owner_net_estimated: round2(tally.ownerEstimated),
+      owner_unestimated_vehicles: tally.unestimatedVehicles.size,
       _listed: listed,
       _rent: tally.rent,
+      _unestimated: tally.unestimatedVehicles,
     };
   });
 
@@ -567,13 +585,15 @@ export function buildFleetMonthly(input: ReportInput, fleet: "managed" | "all") 
       addons: roundAddons(addons),
       owner_net: round2(sum((row) => row.owner_net)),
       owner_net_estimated: round2(sum((row) => row.owner_net_estimated)),
+      owner_unestimated_vehicles: new Set(list.flatMap((row) => [...row._unestimated])).size,
     };
   });
 
   return {
-    monthly: rows.map(({ _listed, _rent, ...row }) => {
+    monthly: rows.map(({ _listed, _rent, _unestimated, ...row }) => {
       void _listed;
       void _rent;
+      void _unestimated;
       return row;
     }),
     yearly,
@@ -643,6 +663,9 @@ export function buildVehicleDetail(input: ReportInput, vehicleId: string) {
         owner_costs: ownerCosts,
         owner_net: vehicle.managed ? round2(tally.ownerNet + charged) : null,
         owner_net_estimated: vehicle.managed ? round2(tally.ownerEstimated) : null,
+        // Trips whose owner share is left out of owner_net: no ledger rows
+        // and no commission terms to estimate from.
+        owner_unestimated_trips: vehicle.managed ? tally.unestimatedTrips : null,
       };
     })
     // Months before the car was listed say nothing.
@@ -655,13 +678,14 @@ export function buildVehicleDetail(input: ReportInput, vehicleId: string) {
         (month.owner_costs.other_charged?.amount ?? 0) !== 0,
     );
 
-  const years = new Map<number, { gross: number; owner: number; estimated: number }>();
+  const years = new Map<number, { gross: number; owner: number; estimated: number; unestimated: number }>();
   for (const month of monthly) {
     const year = Number(month.month.slice(0, 4));
-    const entry = years.get(year) ?? { gross: 0, owner: 0, estimated: 0 };
+    const entry = years.get(year) ?? { gross: 0, owner: 0, estimated: 0, unestimated: 0 };
     entry.gross += month.gross_earnings;
     entry.owner += month.owner_net ?? 0;
     entry.estimated += month.owner_net_estimated ?? 0;
+    entry.unestimated += month.owner_unestimated_trips ?? 0;
     years.set(year, entry);
   }
 
@@ -674,6 +698,7 @@ export function buildVehicleDetail(input: ReportInput, vehicleId: string) {
       gross_earnings: round2(entry.gross),
       owner_net: vehicle.managed ? round2(entry.owner) : null,
       owner_net_estimated: vehicle.managed ? round2(entry.estimated) : null,
+      owner_unestimated_trips: vehicle.managed ? entry.unestimated : null,
     })),
     // The whole history, not just the period: when the plan changed is
     // context for any period.
@@ -706,8 +731,13 @@ export function buildOwnerEarnings(input: ReportInput) {
   const vehicles = input.vehicles.filter((vehicle) => vehicle.managed);
   const windows = listingWindows(input);
   const net = new Map<string, { net: number; estimated: number }>();
+  // A car with any trip whose owner share is unknown would show a
+  // monthly figure that is too low; leave the car out and count it.
+  const unestimated = new Set<string>();
   for (const order of input.orders) {
-    if (!inPeriod(order.startKey, input.period) || order.ownerNet == null) continue;
+    if (!inPeriod(order.startKey, input.period)) continue;
+    if (order.ownerUnestimated) unestimated.add(order.vehicleId);
+    if (order.ownerNet == null) continue;
     const entry = net.get(order.vehicleId) ?? { net: 0, estimated: 0 };
     entry.net += order.ownerNet;
     if (order.ownerEstimated) entry.estimated += order.ownerNet;
@@ -722,7 +752,12 @@ export function buildOwnerEarnings(input: ReportInput) {
 
   type Sample = { brand: string; model: string; monthly: number; estimatedShare: number };
   const samples: Sample[] = [];
+  let excludedUnestimated = 0;
   for (const vehicle of vehicles) {
+    if (unestimated.has(vehicle.id)) {
+      excludedUnestimated += 1;
+      continue;
+    }
     const listed = listedDaysIn(windows.get(vehicle.id), input.period.from, input.period.to);
     // Under a month on the books is too short to call a monthly figure.
     if (listed < DAYS_PER_MONTH) continue;
@@ -765,6 +800,7 @@ export function buildOwnerEarnings(input: ReportInput) {
 
   return {
     min_group_size: MIN_GROUP_SIZE,
+    excluded_unestimated_vehicles: excludedUnestimated,
     groups: shown,
     other:
       pooled.length >= MIN_GROUP_SIZE

@@ -45,6 +45,7 @@ function order(partial: Partial<ReportOrder> & Pick<ReportOrder, "vehicleId" | "
     ownerCleaning: 0,
     ownerEstimated: false,
     planPercent: null,
+    ownerUnestimated: false,
     ...partial,
   };
 }
@@ -188,4 +189,24 @@ test("a fleet of one still counts an early charge tied to no car", () => {
     ledger: [{ vehicleId: null, dateKey: "2025-12-01", amount: -100 }],
   };
   assert.equal(buildFleetMonthly(one, "managed").monthly[0].month, "2025-12");
+});
+
+test("trips with no terms to estimate from are left out and their cars counted", () => {
+  const unknown = {
+    ...input,
+    orders: [
+      ...input.orders,
+      order({ vehicleId: "veh_c", startKey: "2026-02-01", ownerNet: null, ownerUnestimated: true }),
+    ],
+  };
+  const summary = buildSummary(unknown, "managed");
+  assert.equal(summary.owner_earnings_total, 230);
+  assert.equal(summary.owner_earnings_estimated, 70);
+  assert.equal(summary.owner_earnings_unestimated_vehicles, 1);
+  const owners = buildOwnerEarnings(unknown);
+  assert.equal(owners.excluded_unestimated_vehicles, 1);
+  assert.equal(owners.groups.length, 0);
+  const detail = buildVehicleDetail(unknown, "veh_c")!;
+  assert.equal(detail.monthly.find((m) => m.month === "2026-02")!.owner_unestimated_trips, 1);
+  assert.equal(buildFleetMonthly(unknown, "managed").monthly.find((m) => m.month === "2026-02")!.owner_unestimated_vehicles, 1);
 });

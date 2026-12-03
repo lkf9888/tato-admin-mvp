@@ -32,7 +32,7 @@ export async function GET(request: Request) {
         listed_on: "The car's first trip.",
         utilization: "Rental days / days on the books (from listed_on to today, or to the last return of an archived car), capped at 1.",
         avg_daily_rate: "(Trip price + Boost + discounts, as paid out) / rental days.",
-        owner_net: "From the owner ledger where it has been written; otherwise estimated from the commission terms. The estimated part is reported separately in *_estimated.",
+        owner_net: "From the owner ledger where it has been written; otherwise estimated from the commission terms. The estimated part is reported separately in *_estimated. A managed car with no commission rate and no owner rule is not estimated: those trips are in no owner figure, and the cars are counted in owner_earnings_unestimated_vehicles (summary), owner_unestimated_vehicles (monthly) and owner_unestimated_trips (vehicle detail); /owner-earnings leaves such cars out and reports excluded_unestimated_vehicles.",
         earnings_plan: "{ plan_percent, estimated: true }: Turo's earnings plan, inferred from each trip's own figures (Turo exports no plan column); null when no trip says. plan_history on /vehicles/{id} lists each inferred change.",
         owner_costs: "Each item is { amount, estimated } or null when there is no data. Estimates come from TATO's valuation model.",
       },

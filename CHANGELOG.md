@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.95.1 - 2026-12-03
+
+### The marketing API no longer guesses an owner's share when there is nothing to guess from
+
+A managed car with no commission rate and no owner commission rule used to have its unwritten trips estimated at 0% commission, crediting the owner the whole trip. Now those trips are not estimated (Kevin, 12-03): they count in neither `owner_earnings_total` nor `owner_earnings_estimated`, and the cars are counted instead — `owner_earnings_unestimated_vehicles` on `/summary`, `owner_unestimated_vehicles` per month and year on `/monthly`, `owner_unestimated_trips` on `/vehicles/{id}`. `/owner-earnings` leaves such cars out of every group and reports `excluded_unestimated_vehicles`. Trips already in the owner ledger are unaffected.
+
 ## v1.95.0 - 2026-12-03
 
 ### A marketing assistant can read fleet aggregates, and nothing that identifies anyone

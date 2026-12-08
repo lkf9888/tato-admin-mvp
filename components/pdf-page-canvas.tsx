@@ -3,21 +3,26 @@
 import { useEffect, useRef, useState } from "react";
 
 import { BookingSpinner } from "@/components/booking-spinner";
-import * as pdfjs from "pdfjs-dist";
-import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-
-pdfjs.GlobalWorkerOptions.workerSrc ||= new URL(
-  "pdfjs-dist/build/pdf.worker.mjs",
-  import.meta.url,
-).toString();
+import { loadPdfjs, type PDFDocumentProxy, type RenderTask } from "@/lib/pdfjs-client";
 
 const pdfCache = new Map<string, Promise<PDFDocumentProxy>>();
 
 function loadPdf(url: string) {
   let cached = pdfCache.get(url);
   if (!cached) {
-    cached = pdfjs.getDocument({ url, withCredentials: true }).promise;
+    cached = loadPdfjs().then(async (pdfjs) => {
+      const task = pdfjs.getDocument({ url, withCredentials: true });
+      try {
+        return await task.promise;
+      } catch (error) {
+        // Free the worker the failed load started, or every retry adds one.
+        void task.destroy();
+        throw error;
+      }
+    });
     pdfCache.set(url, cached);
+    // A failed load is not cached, so the next mount tries again.
+    cached.catch(() => pdfCache.delete(url));
   }
   return cached;
 }

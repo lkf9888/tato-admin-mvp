@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.95.4 - 2026-12-08
+
+### Contract pages render on older Safari
+
+pdf.js's default build calls `Promise.withResolvers` (Safari 17.4+) without a polyfill, so on an iPhone that has not updated, the signing page, the sender's fill-in view and the template editor showed fields with no contract under them. All three places that load pdf.js in the browser (the page canvas, field detection, DocuSign import) now go through `lib/pdfjs-client.ts`, which loads the legacy build and its worker, ported from HostHub 4f71c57a. Checked by removing `Promise.withResolvers` in the browser before opening a template: the legacy build supplies it again and every page renders. A failed PDF load is no longer cached and frees the worker it started, so remounting the page tries again without piling up workers. The floor is now Safari 16.4 (iOS 16.4, March 2023): the legacy build itself still uses class `static {}` blocks, which older Safari cannot parse, the same as on HostHub; going lower would mean transpiling pdf.js and its worker. A test fails if browser code imports pdf.js's default build again. HostHub's retry without range requests was not ported: TATO serves contract PDFs from its own origin, so there is no CORS preflight to fail.
+
 ## v1.95.3 - 2026-12-03
 
 ### The marketing API stops giving a car's daily rate or owner take outright

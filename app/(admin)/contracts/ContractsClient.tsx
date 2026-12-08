@@ -10,6 +10,7 @@ import { parseChoices, resolveChoices, type TemplateChoice } from "@/lib/contrac
 import { suggestFieldsForPage } from "@/lib/contract-field-detect";
 import { fieldsInMarquee, normalizeMarquee, pastePlacement } from "@/lib/contract-field-select";
 import { getMessages, type Locale, type Messages } from "@/lib/i18n";
+import { loadPdfjs } from "@/lib/pdfjs-client";
 
 import SenderDocumentFill, { type FillField, type FillValue } from "./SenderDocumentFill";
 
@@ -1249,11 +1250,7 @@ export default function ContractsClient({
     setError(null);
     setNotice(null);
     try {
-      const pdfjs = await import("pdfjs-dist");
-      pdfjs.GlobalWorkerOptions.workerSrc ||= new URL(
-        "pdfjs-dist/build/pdf.worker.mjs",
-        import.meta.url,
-      ).toString();
+      const pdfjs = await loadPdfjs();
       const doc = await pdfjs.getDocument({ url: selectedTemplate.pdfUrl, withCredentials: true }).promise;
       const added: TemplateField[] = [];
       try {

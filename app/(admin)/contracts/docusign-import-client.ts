@@ -1,6 +1,7 @@
 "use client";
 
 import { inferLabel, readDocusignExports, type PageText } from "@/lib/contract-docusign-import";
+import { loadPdfjs } from "@/lib/pdfjs-client";
 
 /**
  * Turn DocuSign export files into what the template API takes: one merged PDF
@@ -78,8 +79,7 @@ export async function buildDocusignTemplate(files: File[], name?: string): Promi
   // "Text", and to find DocuSign's "Envelope ID" stamp, which its download
   // writes onto every page and which has no place on a TATO contract.
   const firstPass = await merged.save();
-  const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
+  const pdfjs = await loadPdfjs();
   const reader = await pdfjs.getDocument({ data: firstPass.slice() }).promise;
   const pageTexts: PageText[] = [];
   const pdfPages = merged.getPages();

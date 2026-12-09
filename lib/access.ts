@@ -50,8 +50,8 @@ export const ACCESS_SECTIONS: Section[] = [
   { key: "/staff-schedule", prefixes: ["/api/staff-schedule"] },
   { key: "/contracts", prefixes: ["/api/contracts"] },
   { key: "/inspections", prefixes: ["/api/inspection"] },
-  { key: "/photos", prefixes: ["/api/exports/attachments"] },
-  { key: "/documents", prefixes: [] },
+  { key: "/photos", prefixes: ["/api/exports/attachments", "/api/attachments/photo"] },
+  { key: "/documents", prefixes: ["/api/exports/attachments/document", "/api/attachments/document"] },
   { key: "/activity", prefixes: [] },
   { key: "/trash", prefixes: [] },
   { key: "/billing", prefixes: ["/api/billing"], ownerOnly: true },
@@ -116,6 +116,8 @@ const SCOPED_API_PREFIXES = [
   "/api/orders/bulk-payment",
   "/api/orders/parse-note",
   "/api/exports/attachments",
+  "/api/attachments/photo",
+  "/api/attachments/document",
 ];
 
 /** `/api/orders/<id>` and `/orders/<id>` name one order; these do not. */
@@ -172,11 +174,30 @@ export function canUseSection(user: AccessUser, key: string) {
 }
 
 /** Whether this member may open this path at all. */
+/**
+ * One uploaded file of a trip or a car. It sits under /api/orders and
+ * /api/vehicles, but the photos and documents pages show and zip the same
+ * files, so a member with either of those pages may open it too (still
+ * only on their own cars).
+ */
+const ATTACHMENT_FILE_PATH = /^\/api\/(?:orders|vehicles)\/[^/?]+\/attachments\/file$/;
+
+/**
+ * Whether this member may open one attachment file: through the trip's or
+ * car's own page, or through the page that lists that kind of file. The
+ * path check above lets photos-only and documents-only members reach the
+ * file routes; this keeps each to their own kind.
+ */
+export function canOpenAttachmentFile(user: AccessUser, ownerSection: "/orders" | "/vehicles", kind: string) {
+  return canUseSection(user, ownerSection) || canUseSection(user, kind === "document" ? "/documents" : "/photos");
+}
+
 export function canOpenPath(user: AccessUser, path: string) {
   const section = sectionForPath(path);
   if (!section) return true;
   if (userRole(user) === "OWNER") return true;
-  if (!canUseSection(user, section.key)) return false;
+  const sections = ATTACHMENT_FILE_PATH.test(path) ? [section.key, "/photos", "/documents"] : [section.key];
+  if (!sections.some((key) => canUseSection(user, key))) return false;
   return !parseVehicleScope(user.vehicleScope) || scopedPathAllowed(path);
 }
 

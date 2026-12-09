@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 
 import { saveOfflineOrderAction } from "@/app/actions";
 import { DateTimeField } from "@/components/date-time-field";
@@ -78,6 +79,19 @@ export function OfflineOrderCreateForm({
   const [message, setMessage] = useState<string | null>(null);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [formKey, setFormKey] = useState(0);
+  // The button's disabled state only lands on the next render; a second
+  // click in the same frame would still submit a second create. (The
+  // server also drops a repeat within 30 seconds: lib/offline-order-dedupe.ts.)
+  const submitting = useRef(false);
+  const submit = async (formData: FormData) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      await saveOfflineOrderAction(formData);
+    } finally {
+      submitting.current = false;
+    }
+  };
   const money = (value: number | null) => (value == null ? "—" : formatCurrency(value, locale));
   const vehicleLabel = (id: string) => vehicleOptions.find((option) => option.value === id)?.label ?? id;
 
@@ -179,7 +193,7 @@ export function OfflineOrderCreateForm({
         ) : null}
       </div>
 
-      <form key={formKey} action={saveOfflineOrderAction} className="grid gap-2 sm:gap-2.5 md:grid-cols-2 xl:grid-cols-4">
+      <form key={formKey} action={submit} className="grid gap-2 sm:gap-2.5 md:grid-cols-2 xl:grid-cols-4">
         <SearchableSelect
           name="vehicleId"
           defaultValue={prefill ? prefill.vehicleId : defaultVehicleId}
@@ -208,9 +222,19 @@ export function OfflineOrderCreateForm({
         <input name="contractNumber" placeholder={orderMessages.placeholders.contractNumber} className={inputClass} />
         <input name="notes" defaultValue={prefill?.notes} placeholder={orderMessages.placeholders.notes} className={cn(inputClass, "xl:col-span-4")} />
         <div className="flex items-center xl:col-span-4">
-          <button className={primaryButtonClass}>{orderMessages.createOfflineOrder}</button>
+          <CreateButton className={primaryButtonClass} label={orderMessages.createOfflineOrder} />
         </div>
       </form>
     </div>
+  );
+}
+
+/** Disabled while the create is on its way: a child of the form, for useFormStatus. */
+function CreateButton({ className, label }: { className: string; label: string }) {
+  const { pending } = useFormStatus();
+  return (
+    <button type="submit" disabled={pending} aria-busy={pending} className={className}>
+      {pending ? `${label}…` : label}
+    </button>
   );
 }

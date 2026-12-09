@@ -16,6 +16,7 @@ import {
 } from "@/components/mobile-chrome";
 import { CalendarPricePanel } from "@/components/calendar-price-panel";
 import { type EditableOrder, OrderDetailModal } from "@/components/order-detail-modal";
+import { CalendarSearchField, useCalendarSearchHistory } from "@/components/calendar-search-field";
 import { SearchableSelect } from "@/components/searchable-select";
 import { StatusBadge } from "@/components/status-badge";
 import { VehicleEditDialog, type VehicleEditDialogVehicle } from "@/components/vehicle-edit-dialog";
@@ -793,8 +794,14 @@ export function CalendarView({
   readOnly = false,
   maskSensitive = false,
   limitedToVehicles = false,
+  searchHistoryScope = null,
 }: {
   locale: Locale;
+  /**
+   * Whose recent searches the search box shows (workspace and member), kept
+   * in this browser. Null keeps none -- the public share view.
+   */
+  searchHistoryScope?: string | null;
   /**
    * A member who sees only some cars. The server refuses them the
    * fleet-wide tools -- search across all trips, notes, recurring
@@ -835,6 +842,11 @@ export function CalendarView({
   const [selectedOwnerId, setSelectedOwnerId] = useState("all");
   const [selectedSource, setSelectedSource] = useState("all");
   const [calendarSearchQuery, setCalendarSearchQuery] = useState("");
+  const searchHistory = useCalendarSearchHistory(searchHistoryScope);
+  const searchHistoryLabels = {
+    recent: calendarMessages.timelineSearchRecent,
+    remove: calendarMessages.timelineSearchRecentRemove,
+  };
   const [vehicleFilterQuery, setVehicleFilterQuery] = useState("");
   const [ownerFilterQuery, setOwnerFilterQuery] = useState("");
   const [sourceFilterQuery, setSourceFilterQuery] = useState("");
@@ -857,6 +869,7 @@ export function CalendarView({
   );
   const [orderFormError, setOrderFormError] = useState<string | null>(null);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const manualOrderInFlight = useRef(false);
   // Every control the timeline has, stacked on a 375px screen, comes
   // to well over a screen's worth of chrome before the first bar --
   // the timeline was reachable only by scrolling past all of it. Below
@@ -2345,6 +2358,9 @@ export function CalendarView({
 
   const handleManualOrderSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // `isSavingOrder` only disables the button on the next render; a second
+    // click in the same frame would still send a second create.
+    if (manualOrderInFlight.current) return;
 
     const pickupDatetime = parseDateTimeInputParts(orderDraft.pickupDate, orderDraft.pickupTime);
     const returnDatetime = parseDateTimeInputParts(orderDraft.returnDate, orderDraft.returnTime);
@@ -2360,6 +2376,7 @@ export function CalendarView({
       return;
     }
 
+    manualOrderInFlight.current = true;
     setIsSavingOrder(true);
     setOrderFormError(null);
 
@@ -2399,6 +2416,7 @@ export function CalendarView({
     } catch {
       setOrderFormError(calendarMessages.formSaveError);
     } finally {
+      manualOrderInFlight.current = false;
       setIsSavingOrder(false);
     }
   };
@@ -2576,21 +2594,20 @@ export function CalendarView({
             label={mobileText.search}
             closeLabel={mobileText.done}
           >
-            <label className="block pb-2 pr-10">
-              <span className="sr-only">{calendarMessages.timelineSearch}</span>
-              <input
-                type="search"
-                {...SEARCH_FIELD_PROPS}
+            <div className="block pb-2 pr-10">
+              <CalendarSearchField
                 autoFocus
                 value={calendarSearchQuery}
-                onChange={(event) => setCalendarSearchQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") setMobileSheet(null);
-                }}
+                onChange={setCalendarSearchQuery}
+                onEnter={() => setMobileSheet(null)}
+                inlineMenu
+                ariaLabel={calendarMessages.timelineSearch}
                 placeholder={calendarMessages.timelineSearchPlaceholder}
+                history={searchHistory}
+                labels={searchHistoryLabels}
                 className="h-10 w-full rounded-[10px] bg-[var(--surface-muted)] px-3 text-[16px] text-[var(--ink)] outline-none"
               />
-            </label>
+            </div>
           </MobileSheet>
           <MobileSheet
             open={mobileSheet === "filters"}
@@ -2818,17 +2835,17 @@ export function CalendarView({
               <div className="grid w-full gap-1.5 sm:w-72">
                 {/* On a phone the search lives here; a laptop shows it
                     in the row. */}
-                <label className="relative min-w-0 lg:hidden">
-                  <span className="sr-only">{calendarMessages.timelineSearch}</span>
-                  <input
-                    type="search"
-                    {...SEARCH_FIELD_PROPS}
+                <div className="relative min-w-0 lg:hidden">
+                  <CalendarSearchField
                     value={calendarSearchQuery}
-                    onChange={(event) => setCalendarSearchQuery(event.target.value)}
+                    onChange={setCalendarSearchQuery}
+                    ariaLabel={calendarMessages.timelineSearch}
                     placeholder={calendarMessages.timelineSearchPlaceholder}
+                    history={searchHistory}
+                    labels={searchHistoryLabels}
                     className="h-9 w-full rounded-md border border-[var(--line)] bg-white px-3 text-[12px] text-[var(--ink)] outline-none focus:border-[rgba(17,19,24,0.3)]"
                   />
-                </label>
+                </div>
                 {filterControls}
               </div>
             </ToolbarMenu>
@@ -2892,17 +2909,17 @@ export function CalendarView({
               </button>
             ) : null}
 
-            <label className="relative ml-auto hidden min-w-0 lg:block lg:w-72">
-              <span className="sr-only">{calendarMessages.timelineSearch}</span>
-              <input
-                type="search"
-                {...SEARCH_FIELD_PROPS}
+            <div className="relative ml-auto hidden min-w-0 lg:block lg:w-72">
+              <CalendarSearchField
                 value={calendarSearchQuery}
-                onChange={(event) => setCalendarSearchQuery(event.target.value)}
+                onChange={setCalendarSearchQuery}
+                ariaLabel={calendarMessages.timelineSearch}
                 placeholder={calendarMessages.timelineSearchPlaceholder}
+                history={searchHistory}
+                labels={searchHistoryLabels}
                 className="h-9 w-full rounded-full border border-[var(--line)] bg-white px-3 text-[12px] font-medium text-[var(--ink)] outline-none transition placeholder:text-[var(--ink-soft)]/70 hover:border-[rgba(17,19,24,0.22)] focus:border-[rgba(17,19,24,0.3)] focus:ring-2 focus:ring-[rgba(89,60,251,0.12)]"
               />
-            </label>
+            </div>
           </div>
 
           {/* Opened from the menus above; neither has a button of its own. */}

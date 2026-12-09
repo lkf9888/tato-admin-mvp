@@ -56,6 +56,7 @@ import {
   normalizeBookingPolicy,
 } from "@/lib/booking-policy";
 import { getWorkspaceBookingPolicy } from "@/lib/booking-policy-server";
+import { isRepeatOfflineOrder, recentOfflineOrdersWhere, serializeOfflineOrderCreate } from "@/lib/offline-order-dedupe";
 import { prisma } from "@/lib/prisma";
 import { isVehicleBookable, resolveVehicleDailyRate } from "@/lib/vehicle-pricing";
 import {
@@ -1628,20 +1629,46 @@ export async function saveOfflineOrderAction(formData: FormData) {
   // Moving someone else's trip onto your car is not editing your car.
   if (existingOrder) assertVehicleInScope(vehicleIds, existingOrder.vehicleId);
 
-  const order = existingOrder
-    ? await prisma.order.update({
-        where: { id: existingOrder.id },
-        data: payload,
-      })
-    : await prisma.order.create({
-        data: payload,
+  // A double click sends the create twice: the second one gets the trip
+  // the first just made instead of a copy (lib/offline-order-dedupe.ts).
+  const { order, repeat } = existingOrder
+    ? {
+        order: await prisma.order.update({
+          where: { id: existingOrder.id },
+          data: payload,
+        }),
+        repeat: false,
+      }
+    : await serializeOfflineOrderCreate(workspace.id, async () => {
+        const now = new Date();
+        const recent = await prisma.order.findMany({
+          where: recentOfflineOrdersWhere(workspace.id, payload.vehicleId, now),
+          orderBy: { createdAt: "desc" },
+          take: 5,
+        });
+        const same = recent.find((row) => isRepeatOfflineOrder(row, payload, now));
+        return same
+          ? { order: same, repeat: true }
+          : { order: await prisma.order.create({ data: payload }), repeat: false };
       });
-
+  // Run again for a repeat too: these are idempotent, and they finish a
+  // first attempt that saved the trip but failed partway through them.
   await reconcileVehicleConflicts(parsed.vehicleId);
   await syncOrderOwnerLedger(order.id);
   await syncOrderStaffTasks(order.id, {
     reinstate: existingOrder?.status === OrderStatus.cancelled && order.status !== OrderStatus.cancelled,
   });
+  // A repeat is logged only if the first attempt failed before its log line.
+  const alreadyLogged =
+    repeat &&
+    (await prisma.activityLog.findFirst({
+      where: { workspaceId: workspace.id, entityId: order.id, action: "offline_order_created" },
+      select: { id: true },
+    }));
+  if (alreadyLogged) {
+    revalidateAdminPages();
+    return;
+  }
 
   await logActivity({
     workspaceId: workspace.id,

@@ -75,7 +75,9 @@ export function AttachmentsZipButton({
       const params = new URLSearchParams({ kind, locale });
       if (vehicle) params.set("vehicle", vehicle);
       if (q) params.set("q", q);
-      const response = await fetch(`/api/exports/attachments?${params.toString()}`);
+      // Each kind under its own page's section (lib/access.ts).
+      const path = kind === "document" ? "/api/exports/attachments/document" : "/api/exports/attachments";
+      const response = await fetch(`${path}?${params.toString()}`);
       if (!response.ok) throw new Error("manifest");
       const { items } = (await response.json()) as { items: ManifestItem[] };
       if (items.length === 0) {

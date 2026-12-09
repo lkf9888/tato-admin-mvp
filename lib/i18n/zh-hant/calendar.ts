@@ -59,6 +59,8 @@ export const calendarMessages = {
       allSources: "全部來源",
       timelineSearch: "搜尋日曆",
       timelineSearchPlaceholder: "搜尋租客、電話、車牌、車主、備註...",
+      timelineSearchRecent: "最近搜尋",
+      timelineSearchRecentRemove: "從最近搜尋裡刪除",
       dayWidthLabel: "日期寬度",
       searchVehiclesPlaceholder: "搜尋車牌、車型、車主...",
       searchOwnersPlaceholder: "搜尋車主姓名...",

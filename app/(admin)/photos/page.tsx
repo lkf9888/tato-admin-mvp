@@ -2,16 +2,10 @@ import { AttachmentsZipButton } from "@/components/attachments-zip-button";
 import { SearchableSelect } from "@/components/searchable-select";
 import { requireAccessContext } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n-server";
-import { attachmentListWhere } from "@/lib/attachment-list";
+import { AttachmentLibrary } from "@/components/attachment-library";
+import { loadAttachmentPage } from "@/lib/attachment-list";
 import { prisma } from "@/lib/prisma";
-import { formatDateTime } from "@/lib/utils";
 import { SEARCH_FIELD_PROPS } from "@/lib/search-field-props";
-
-function isVideo(contentType?: string | null, filename?: string | null) {
-  const type = contentType?.toLowerCase() ?? "";
-  const name = filename?.toLowerCase() ?? "";
-  return type.startsWith("video/") || /\.(mp4|mov|m4v|webm|3gp|avi|qt)$/.test(name);
-}
 
 type SearchParams = Promise<{ vehicle?: string; q?: string }>;
 
@@ -25,26 +19,14 @@ export default async function PhotosPage({
   const selectedVehicleIds = params.vehicle ? params.vehicle.split(",").filter(Boolean) : [];
   const q = params.q?.trim() ?? "";
 
-  const [{ locale }, vehicles, attachments] = await Promise.all([
+  const [{ locale }, vehicles, firstPage] = await Promise.all([
     getI18n(),
     prisma.vehicle.findMany({
       where: { workspaceId: workspace.id, ...(scope ? { id: { in: scope } } : {}) },
       orderBy: [{ plateNumber: "asc" }, { nickname: "asc" }],
       select: { id: true, plateNumber: true, nickname: true },
     }),
-    prisma.orderAttachment.findMany({
-      where: attachmentListWhere(workspace.id, { kind: "photo", vehicleIds: selectedVehicleIds, q, scope }),
-      include: {
-        vehicle: { include: { owner: true } },
-        order: {
-          include: {
-            vehicle: { include: { owner: true } },
-          },
-        },
-      },
-      orderBy: { uploadedAt: "desc" },
-      take: 240,
-    }),
+    loadAttachmentPage(workspace.id, { kind: "photo", vehicleIds: selectedVehicleIds, q, scope }),
   ]);
 
   const copy =
@@ -57,6 +39,10 @@ export default async function PhotosPage({
           searchPlaceholder: "搜索文件名、车牌、车辆、租客、电话或备注",
           search: "搜索",
           apply: "筛选",
+          vehicleFile: "车辆档案",
+          loadMore: "加载更多",
+          loading: "加载中…",
+          loadFailed: "加载失败，点此重试",
         }
       : {
           title: "Photos and videos",
@@ -66,7 +52,12 @@ export default async function PhotosPage({
           searchPlaceholder: "Search file, plate, vehicle, renter, phone, or notes",
           search: "Search",
           apply: "Filter",
+          vehicleFile: "Vehicle file",
+          loadMore: "Load more",
+          loading: "Loading…",
+          loadFailed: "Couldn't load. Tap to retry",
         };
+  const libraryQuery = new URLSearchParams({ vehicle: params.vehicle ?? "", q }).toString();
   const vehicleOptions = [
     { value: "", label: copy.allVehicles },
     ...vehicles.map((vehicle) => ({
@@ -106,45 +97,19 @@ export default async function PhotosPage({
         filename={`tato-photos-${new Date().toISOString().slice(0, 10)}.zip`}
       />
 
-      {attachments.length === 0 ? (
+      {firstPage.items.length === 0 ? (
         <div className="card border-dashed p-10 text-center text-sm text-[var(--ink-soft)]">
           {copy.empty}
         </div>
       ) : (
-        <section className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-          {attachments.map((attachment) => {
-            const orderVehicle = attachment.order?.vehicle;
-            const vehicle = attachment.vehicle ?? orderVehicle;
-            if (!vehicle) return null;
-            const url = attachment.vehicleId
-              ? `/api/vehicles/${attachment.vehicleId}/attachments/file?attachmentId=${attachment.id}`
-              : `/api/orders/${attachment.orderId}/attachments/file?attachmentId=${attachment.id}`;
-            return (
-              <article key={attachment.id} className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--surface)]">
-                <a href={url} target="_blank" rel="noreferrer" className="block">
-                  {isVideo(attachment.contentType, attachment.filename) ? (
-                    <video src={url} className="h-36 w-full bg-[var(--ink)] object-cover" controls />
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={url}
-                      alt={attachment.filename ?? "attachment"}
-                      className="h-36 w-full object-cover"
-                    />
-                  )}
-                </a>
-                <div className="space-y-1 px-3 py-2">
-                  <p className="truncate text-[12px] font-semibold text-[var(--ink)]">
-                    {vehicle.plateNumber} · {vehicle.nickname}
-                  </p>
-                  <p className="truncate text-[11px] text-[var(--ink-soft)]">
-                    {attachment.order?.renterName ?? (locale === "zh" ? "车辆档案" : "Vehicle file")} · {formatDateTime(attachment.uploadedAt, locale)}
-                  </p>
-                </div>
-              </article>
-            );
-          })}
-        </section>
+        <AttachmentLibrary
+          kind="photo"
+          initialItems={firstPage.items}
+          initialCursor={firstPage.nextCursor}
+          query={libraryQuery}
+          locale={locale}
+          copy={copy}
+        />
       )}
     </div>
   );

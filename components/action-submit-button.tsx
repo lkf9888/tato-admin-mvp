@@ -30,6 +30,12 @@ export function ActionSubmitButton({
   const { pending } = useFormStatus();
   const [justSaved, setJustSaved] = useState(false);
   const wasPending = useRef(false);
+  // `pending` only disables the button on the next render, so a second
+  // click in the same frame would still submit the form again. A click
+  // holds the button for a moment; by then `pending` has taken over. (A
+  // click the browser's own validation stops never sets `pending`, so the
+  // hold has to run out by itself.)
+  const clickHeld = useRef(false);
 
   useEffect(() => {
     // The falling edge of `pending` is the completion signal — the
@@ -44,7 +50,21 @@ export function ActionSubmitButton({
 
   return (
     <span className="inline-flex items-center gap-2">
-      <button type="submit" disabled={pending} className={className}>
+      <button
+        type="submit"
+        disabled={pending}
+        className={className}
+        onClick={(event) => {
+          if (clickHeld.current) {
+            event.preventDefault();
+            return;
+          }
+          clickHeld.current = true;
+          setTimeout(() => {
+            clickHeld.current = false;
+          }, 1000);
+        }}
+      >
         {pending ? pendingLabel : label}
       </button>
       {justSaved ? (

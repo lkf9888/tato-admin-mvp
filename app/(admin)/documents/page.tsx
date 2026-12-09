@@ -2,17 +2,10 @@ import { AttachmentsZipButton } from "@/components/attachments-zip-button";
 import { SearchableSelect } from "@/components/searchable-select";
 import { requireAccessContext } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n-server";
-import { attachmentListWhere } from "@/lib/attachment-list";
+import { AttachmentLibrary } from "@/components/attachment-library";
+import { loadAttachmentPage } from "@/lib/attachment-list";
 import { prisma } from "@/lib/prisma";
-import { formatDateTime } from "@/lib/utils";
 import { SEARCH_FIELD_PROPS } from "@/lib/search-field-props";
-
-function formatSize(bytes: number | null) {
-  if (bytes == null) return "";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 type SearchParams = Promise<{ vehicle?: string; q?: string }>;
 
@@ -26,26 +19,14 @@ export default async function DocumentsPage({
   const selectedVehicleIds = params.vehicle ? params.vehicle.split(",").filter(Boolean) : [];
   const q = params.q?.trim() ?? "";
 
-  const [{ locale }, vehicles, attachments] = await Promise.all([
+  const [{ locale }, vehicles, firstPage] = await Promise.all([
     getI18n(),
     prisma.vehicle.findMany({
       where: { workspaceId: workspace.id, ...(scope ? { id: { in: scope } } : {}) },
       orderBy: [{ plateNumber: "asc" }, { nickname: "asc" }],
       select: { id: true, plateNumber: true, nickname: true },
     }),
-    prisma.orderAttachment.findMany({
-      where: attachmentListWhere(workspace.id, { kind: "document", vehicleIds: selectedVehicleIds, q, scope }),
-      include: {
-        vehicle: { include: { owner: true } },
-        order: {
-          include: {
-            vehicle: { include: { owner: true } },
-          },
-        },
-      },
-      orderBy: { uploadedAt: "desc" },
-      take: 240,
-    }),
+    loadAttachmentPage(workspace.id, { kind: "document", vehicleIds: selectedVehicleIds, q, scope }),
   ]);
 
   const copy =
@@ -63,6 +44,9 @@ export default async function DocumentsPage({
           search: "搜索",
           searchPlaceholder: "搜索文件名、车牌、车辆、租客、电话、合同号或备注",
           apply: "筛选",
+          loadMore: "加载更多",
+          loading: "加载中…",
+          loadFailed: "加载失败，点此重试",
         }
       : {
           title: "Contract files",
@@ -77,7 +61,11 @@ export default async function DocumentsPage({
           search: "Search",
           searchPlaceholder: "Search file, plate, vehicle, renter, phone, contract, or notes",
           apply: "Filter",
+          loadMore: "Load more",
+          loading: "Loading…",
+          loadFailed: "Couldn't load. Tap to retry",
         };
+  const libraryQuery = new URLSearchParams({ vehicle: params.vehicle ?? "", q }).toString();
   const vehicleOptions = [
     { value: "", label: copy.allVehicles },
     ...vehicles.map((vehicle) => ({
@@ -117,59 +105,19 @@ export default async function DocumentsPage({
         filename={`tato-documents-${new Date().toISOString().slice(0, 10)}.zip`}
       />
 
-      {attachments.length === 0 ? (
+      {firstPage.items.length === 0 ? (
         <div className="card border-dashed p-10 text-center text-sm text-[var(--ink-soft)]">
           {copy.empty}
         </div>
       ) : (
-        <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-white">
-          <div className="grid grid-cols-[1.35fr_1.2fr_0.8fr_0.55fr] gap-2 border-b border-[var(--line)] bg-[var(--surface-muted)] px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ink-soft)]">
-            <span>{copy.file}</span>
-            <span>{copy.order}</span>
-            <span>{copy.uploaded}</span>
-            <span />
-          </div>
-          <div className="divide-y divide-[var(--line)]">
-            {attachments.map((attachment) => {
-              const orderVehicle = attachment.order?.vehicle;
-              const vehicle = attachment.vehicle ?? orderVehicle;
-              if (!vehicle) return null;
-              const url = attachment.vehicleId
-                ? `/api/vehicles/${attachment.vehicleId}/attachments/file?attachmentId=${attachment.id}`
-                : `/api/orders/${attachment.orderId}/attachments/file?attachmentId=${attachment.id}`;
-              return (
-                <article
-                  key={attachment.id}
-                  className="grid grid-cols-[1.35fr_1.2fr_0.8fr_0.55fr] gap-2 px-3 py-2.5 text-[12px]"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-[var(--ink)]">
-                      {attachment.filename ?? "attachment"}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] text-[var(--ink-soft)]">
-                      {formatSize(attachment.size)}
-                    </p>
-                  </div>
-                  <div className="min-w-0 text-[var(--ink-soft)]">
-                    <p className="truncate font-semibold text-[var(--ink)]">
-                      {vehicle.plateNumber} · {vehicle.nickname}
-                    </p>
-                    <p className="truncate">{attachment.order?.renterName ?? copy.vehicleFile}</p>
-                  </div>
-                  <p className="text-[var(--ink-soft)]">{formatDateTime(attachment.uploadedAt, locale)}</p>
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-right text-[11px] font-semibold text-[var(--ink)]"
-                  >
-                    {copy.open}
-                  </a>
-                </article>
-              );
-            })}
-          </div>
-        </section>
+        <AttachmentLibrary
+          kind="document"
+          initialItems={firstPage.items}
+          initialCursor={firstPage.nextCursor}
+          query={libraryQuery}
+          locale={locale}
+          copy={copy}
+        />
       )}
     </div>
   );

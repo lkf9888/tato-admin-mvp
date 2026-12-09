@@ -8,6 +8,7 @@ import { syncOrderOwnerLedger } from "@/lib/owner-ledger";
 import { syncOrderStaffTasks } from "@/lib/staff-order-tasks";
 import { findConflictingOrders, logActivity, reconcileVehicleConflicts } from "@/lib/orders";
 import { blocksPlainCancel, PAID_DIRECT_BOOKING } from "@/lib/orders-cancel-guard";
+import { isRepeatOfflineOrder, recentOfflineOrdersWhere, serializeOfflineOrderCreate } from "@/lib/offline-order-dedupe";
 import { prisma } from "@/lib/prisma";
 import { roundCurrencyAmount } from "@/lib/utils";
 
@@ -98,35 +99,57 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "VEHICLE_NOT_FOUND" }, { status: 404 });
     }
 
-    const order = await prisma.order.create({
-      data: {
-        workspaceId: workspace.id,
-        source: OrderSource.offline,
-        status: OrderStatus.booked,
-        vehicleId: parsed.vehicleId,
-        renterName: parsed.renterName,
-        renterPhone: cleanOptional(parsed.renterPhone),
-        pickupDatetime,
-        returnDatetime,
-        totalPrice: roundCurrencyAmount(parsed.totalPrice),
-        createdBy: user.name,
-      },
+    // A double click sends this twice: the second request gets the trip
+    // the first just made instead of a copy (lib/offline-order-dedupe.ts).
+    const data = {
+      workspaceId: workspace.id,
+      source: OrderSource.offline,
+      status: OrderStatus.booked,
+      vehicleId: parsed.vehicleId,
+      renterName: parsed.renterName,
+      renterPhone: cleanOptional(parsed.renterPhone),
+      pickupDatetime,
+      returnDatetime,
+      totalPrice: roundCurrencyAmount(parsed.totalPrice),
+      createdBy: user.name,
+    };
+    const { order, repeat } = await serializeOfflineOrderCreate(workspace.id, async () => {
+      const now = new Date();
+      const recent = await prisma.order.findMany({
+        where: recentOfflineOrdersWhere(workspace.id, parsed.vehicleId, now),
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      });
+      const same = recent.find((row) => isRepeatOfflineOrder(row, data, now));
+      if (same) return { order: same, repeat: true };
+      return { order: await prisma.order.create({ data }), repeat: false };
     });
 
+    // Run again for a repeat too: these are idempotent, and they finish a
+    // first attempt that saved the trip but failed partway through them.
     await reconcileVehicleConflicts(order.vehicleId);
     await syncOrderStaffTasks(order.id, { origin: new URL(request.url).origin });
-    await logActivity({
-      workspaceId: workspace.id,
-      actor: user.name,
-      action: "offline_order_created",
-      entityType: "Order",
-      entityId: order.id,
-      metadata: {
-        source: "offline",
-        renterName: order.renterName,
-        vehicleId: order.vehicleId,
-      },
-    });
+    // A repeat is logged only if the first attempt failed before its log line.
+    const alreadyLogged =
+      repeat &&
+      (await prisma.activityLog.findFirst({
+        where: { workspaceId: workspace.id, entityId: order.id, action: "offline_order_created" },
+        select: { id: true },
+      }));
+    if (!alreadyLogged) {
+      await logActivity({
+        workspaceId: workspace.id,
+        actor: user.name,
+        action: "offline_order_created",
+        entityType: "Order",
+        entityId: order.id,
+        metadata: {
+          source: "offline",
+          renterName: order.renterName,
+          vehicleId: order.vehicleId,
+        },
+      });
+    }
 
     revalidateOrderSurfaces();
     const refreshed = await fetchOrderForResponse(order.id);

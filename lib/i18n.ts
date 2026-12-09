@@ -40,6 +40,7 @@ import { shellMessages } from "@/lib/i18n/messages/shell";
 import { staffPayoutsMessages } from "@/lib/i18n/messages/staff-payouts";
 import { invoicesMessages } from "@/lib/i18n/messages/invoices";
 import { contractsMessages } from "@/lib/i18n/messages/contracts";
+import { accountDeletionMessages } from "@/lib/i18n/messages/account-deletion";
 
 export const LOCALE_COOKIE = "turo-locale";
 
@@ -207,6 +208,7 @@ const messages = {
     ...staffPayoutsMessages.en,
     ...invoicesMessages.en,
     ...contractsMessages.en,
+    ...accountDeletionMessages.en,
   },
   zh: {
     ...shellMessages.zh,
@@ -234,6 +236,7 @@ const messages = {
     ...staffPayoutsMessages.zh,
     ...invoicesMessages.zh,
     ...contractsMessages.zh,
+    ...accountDeletionMessages.zh,
   },
 } as const;
 
@@ -271,6 +274,7 @@ const traditionalMessages = {
   ...zhHant.staffPayoutsMessages,
   ...zhHant.invoicesMessages,
   ...zhHant.contractsMessages,
+  ...zhHant.accountDeletionMessages,
 } as unknown as Messages;
 
 // Cast through `unknown` because messages.en / messages.zh have different

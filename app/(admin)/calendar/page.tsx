@@ -135,6 +135,7 @@ export default async function CalendarPage() {
     <CalendarView
       locale={locale}
       limitedToVehicles={Boolean(vehicleIds)}
+      searchHistoryScope={`${workspace.id}:${user.id}`}
       readOnly={viewOnly}
       pricing={{
         seasonality,

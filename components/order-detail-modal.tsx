@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, ExternalLink, MapPin, Pencil, Phone, Plus, ReceiptText, Save, Share2, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, Copy, ExternalLink, Lock, MapPin, MoreHorizontal, Pencil, Phone, Plus, ReceiptText, Save, Share2, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { BookingExtraChargePanel } from "@/components/booking-extra-charge-panel";
@@ -10,6 +10,7 @@ import { OrderPickupInfoCard } from "@/components/order-pickup-info-card";
 import { DirectBookingCancelPanel } from "@/components/direct-booking-cancel-panel";
 import { DirectBookingHandoverPanel } from "@/components/direct-booking-handover-panel";
 import { OrderAttachments } from "@/components/order-attachments";
+import { OrderTimeline } from "@/components/order-timeline";
 import { rememberOrder } from "@/components/remember-order";
 import { SearchableSelect } from "@/components/searchable-select";
 import { StatusBadge } from "@/components/status-badge";
@@ -656,11 +657,34 @@ export function OrderDetailModal({
   const [currentOrder, setCurrentOrder] = useState(order);
   const [draft, setDraft] = useState<OrderDraft>(() => buildDraft(order));
   const [error, setError] = useState<string | null>(null);
+  type OrderTab = "order" | "payment" | "owner" | "files";
+  const [activeTab, setActiveTabState] = useState<OrderTab>("order");
+  // A tab stays mounted once opened, only hidden when another is in
+  // front: a half-typed handover note or an open upload survives a look
+  // at the payment tab. The files tab is not loaded until it is opened.
+  const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<OrderTab>>(() => new Set<OrderTab>(["order"]));
+  const setActiveTab = (tab: OrderTab) => {
+    setActiveTabState(tab);
+    setVisitedTabs((current) => (current.has(tab) ? current : new Set([...current, tab])));
+  };
+
+
+  /** A Turo trip's times and renter come from Turo. They show as a
+   *  read-only card; "Edit anyway" opens the usual editors for the rare
+   *  correction (a time Turo's email got wrong). Saving is unchanged. */
+  const [turoUnlocked, setTuroUnlocked] = useState(false);
+  useEffect(() => {
+    setActiveTabState("order");
+    setVisitedTabs(new Set<OrderTab>(["order"]));
+    setTuroUnlocked(false);
+  }, [order.id]);
   /** Where a refused cancel sends the operator. */
   const cancelPanelRef = useRef<HTMLDivElement | null>(null);
   const pointToRefundPanel = () => {
     setError(t.paidDirectBooking);
-    cancelPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setActiveTab("order");
+    // The panel mounts with the order tab; scroll once it is there.
+    setTimeout(() => cancelPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   };
   const [ownerSyncMessage, setOwnerSyncMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -763,6 +787,10 @@ export function OrderDetailModal({
       ] as Array<[FieldKey, string]>
     ).filter(([field]) => !showField(field)),
   ];
+
+  const PAYMENT_FIELDS: FieldKey[] = ["depositAmount", "paymentMethod", "contractNumber", "cleaningFee"];
+  const orderChips = addChips.filter(([field]) => !PAYMENT_FIELDS.includes(field));
+  const paymentChips = addChips.filter(([field]) => PAYMENT_FIELDS.includes(field));
 
   const updateDraft = (patch: Partial<OrderDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -906,8 +934,10 @@ export function OrderDetailModal({
     }
   };
 
+  const TURO_LOCKED: FieldKey[] = ["pickupTime", "returnTime", "renterName"];
+  const turoLocked = currentOrder.source === "turo" && !turoUnlocked;
   const fieldChrome = (field: FieldKey) => ({
-    canEdit: !readOnly,
+    canEdit: !readOnly && !(turoLocked && TURO_LOCKED.includes(field)),
     editing: editingField === field,
     saving: isSaving && editingField === field,
     justSaved: justSavedField === field,
@@ -1350,10 +1380,6 @@ export function OrderDetailModal({
     if (!readOnly && currentOrder.id) rememberOrder(currentOrder.id);
   }, [currentOrder.id, readOnly]);
 
-  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
-  useEffect(() => {
-    if (window.matchMedia("(min-width: 640px)").matches) setAttachmentsOpen(true);
-  }, []);
 
   const paidTotal = payments.reduce(
     (sum, payment) => (payment.paidAt ? sum + (Number(payment.amount) || 0) : sum),
@@ -1368,6 +1394,20 @@ export function OrderDetailModal({
   // rows, which would always show zero outstanding.
   const owedAgainst = currentOrder.totalPrice ?? scheduledTotal;
   const outstanding = Math.max(owedAgainst - paidTotal, 0);
+
+  const tabs: Array<{ key: OrderTab; label: string; badge?: string }> = [
+    { key: "order", label: t.tabOrder },
+    {
+      key: "payment",
+      label: t.tabPayment,
+      badge:
+        !readOnly && paymentsLoaded && payments.length > 0 && outstanding > 0.005
+          ? t.tabPaymentRemaining(formatCurrency(outstanding, locale))
+          : undefined,
+    },
+    { key: "owner", label: t.tabOwner },
+    ...(readOnly ? [] : [{ key: "files" as const, label: t.tabFiles }]),
+  ];
 
   const savePayments = async () => {
     if (isSavingPayments) return;
@@ -1460,10 +1500,163 @@ export function OrderDetailModal({
     }
   };
 
+  /** The trip's statement. On the payment tab: money in and out and the
+   *  net, lines added there. On the owner tab: the same lines with the
+   *  ticks that say which count toward the owner's share, the commission,
+   *  and what the trip comes to for the owner. One table, two readings. */
+  const renderStatement = (mode: "payment" | "owner") => {
+    const ownerMode = mode === "owner";
+    const shareColumn = ownerMode && ledger.hasOwner;
+    const canAddHere = !ownerMode && ledger.canAdd;
+    return (
+            <div className="mt-1.5 overflow-hidden rounded-md border border-[rgba(17,19,24,0.1)] bg-[var(--surface)]">
+              {ledger.sections.map(({ section, title, lines: allLines }) => {
+                const lines = ownerMode ? allLines : allLines.filter((line) => line.key !== COMMISSION_AMOUNT_LINE).map((line) => ({ ...line, share: undefined }));
+                return (
+                lines.length > 0 || canAddHere ? (
+                  <section key={section} className="border-b border-[var(--line)] px-3 py-2">
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--ink-soft)]">{title}</h4>
+                      {canAddHere ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingField) cancelField();
+                            setLineEditing(null);
+                            setAdding(adding === section ? null : section);
+                            setAddLabel("");
+                            setAddAmount("");
+                          }}
+                          title={t.ledgerAddLine(title)}
+                          aria-label={t.ledgerAddLine(title)}
+                          aria-expanded={adding === section}
+                          className={cn(
+                            "tap-compact flex h-5 w-5 items-center justify-center rounded-full border transition",
+                            adding === section
+                              ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                              : "border-[var(--line)] text-[color:var(--ink-soft)] hover:border-[var(--accent)] hover:text-[var(--accent)]",
+                          )}
+                        >
+                          <Plus className="h-3 w-3" aria-hidden />
+                        </button>
+                      ) : null}
+                    </div>
+                    <ul className="mt-1 space-y-0.5">
+                      {lines.map((line) => (
+                        <LedgerRow key={line.key} line={line} locale={locale} copy={t} showShareColumn={shareColumn}>
+                          {line.key === "__cleaning" && editingField === "cleaningFee" ? (
+                            <div className="mt-1 grid gap-1 rounded-md bg-[var(--surface-muted)] px-2 py-1.5">
+                              <label className="flex min-w-0 items-center gap-2">
+                                <span className="shrink-0 text-[10px] uppercase tracking-[0.13em] text-[color:var(--ink-soft)]">
+                                  {t.cleaningFeeFrom}
+                                </span>
+                                <input
+                                  value={draft.cleaningFeeFrom}
+                                  onChange={(event) => updateDraft({ cleaningFeeFrom: event.target.value })}
+                                  type="date"
+                                  className={inputClass}
+                                />
+                              </label>
+                              <p className="text-[11px] leading-4 text-[color:var(--ink-soft)]">{t.cleaningFeeHint}</p>
+                            </div>
+                          ) : null}
+                        </LedgerRow>
+                      ))}
+                      {adding === section ? (
+                        <li
+                          className="flex min-w-0 items-center gap-1.5 py-0.5"
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              submitAdd();
+                            } else if (event.key === "Escape") {
+                              event.preventDefault();
+                              setAdding(null);
+                            }
+                          }}
+                        >
+                          <input
+                            value={addLabel}
+                            onChange={(event) => setAddLabel(event.target.value)}
+                            placeholder={t.ledgerAddName}
+                            aria-label={t.ledgerAddName}
+                            maxLength={80}
+                            autoFocus
+                            className="h-7 min-w-0 flex-1 rounded-md border border-[var(--line-strong)] bg-white px-2 text-[13px] text-[color:var(--ink)] outline-none focus:border-[var(--accent)]"
+                          />
+                          <span className="shrink-0 text-[13px] text-[color:var(--ink-soft)]">{section === "income" ? "+" : "−"}</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={addAmount}
+                            onChange={(event) => setAddAmount(event.target.value)}
+                            placeholder="0.00"
+                            aria-label={t.ledgerAddAmount}
+                            className="h-7 w-24 shrink-0 rounded-md border border-[var(--line-strong)] bg-white px-2 text-right text-[13px] tabular-nums text-[color:var(--ink)] outline-none focus:border-[var(--accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={submitAdd}
+                            disabled={lineBusy === `__add:${section}` || !addLabel.trim() || addAmount.trim() === ""}
+                            title={t.save}
+                            aria-label={t.save}
+                            className="tap-compact flex h-6 w-6 shrink-0 items-center justify-center rounded text-emerald-600 transition hover:bg-emerald-50 disabled:opacity-40"
+                          >
+                            <Save className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAdding(null)}
+                            title={t.cancel}
+                            aria-label={t.cancel}
+                            className="tap-compact flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ink-soft)] transition hover:bg-[var(--surface-muted)]"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden />
+                          </button>
+                        </li>
+                      ) : null}
+                      {lines.length === 0 && adding !== section ? (
+                        <li className="text-[12px] leading-6 text-[color:var(--ink-soft)]">—</li>
+                      ) : null}
+                    </ul>
+                  </section>
+                ) : null);
+              })}
+              <div className="-mt-px flex min-w-0 items-center justify-between gap-3 border-t-2 border-[var(--line-strong)] px-3 py-2.5">
+                <span className="text-[13px] font-semibold text-[color:var(--ink)]">{t.ledgerNet}</span>
+                <span className="flex items-center">
+                  {ledger.net != null ? (
+                    <span className={cn("text-[19px] font-semibold tabular-nums", ledger.net < 0 ? "text-rose-600" : "text-[color:var(--ink)]")}>
+                      {ledger.net < 0 ? "−" : ""}
+                      {formatCurrency(Math.abs(ledger.net), locale)}
+                    </span>
+                  ) : (
+                    <span className="text-[13px] text-[color:var(--ink-soft)]">—</span>
+                  )}
+                  {shareColumn ? <span aria-hidden className="ml-1.5 h-4 w-4" /> : null}
+                </span>
+              </div>
+              {ownerMode && ledger.ownerShare ? (
+                <div className="flex min-w-0 items-center justify-between gap-3 border-t border-dashed border-[var(--line)] bg-emerald-50/60 px-3 py-2">
+                  <span className="min-w-0 text-[13px] font-semibold text-emerald-800">{t.ledgerOwnerNet}</span>
+                  <span className="flex shrink-0 items-center">
+                    <span className="text-[17px] font-semibold tabular-nums text-emerald-800">
+                      {ledger.ownerShare.ownerNet < 0 ? "−" : ""}
+                      {formatCurrency(Math.abs(ledger.ownerShare.ownerNet), locale)}
+                    </span>
+                    <span aria-hidden className="ml-1.5 h-4 w-4" />
+                  </span>
+                </div>
+              ) : null}
+            </div>
+    );
+  };
+
   return (
     <div
       /* A bottom sheet on a phone, a centred dialog on a desktop.
-         
+
          This panel is tall -- fourteen editable fields, a fee
          breakdown, attachments and now a payment schedule -- and as a
          centred box on a 375px screen it was a small window into a
@@ -1545,6 +1738,12 @@ export function OrderDetailModal({
                   <span className="text-[11px] font-semibold text-emerald-700">{ownerSyncMessage}</span>
                 ) : null}
               </div>
+              <p className="mt-1 truncate text-[12px] tabular-nums text-[color:var(--ink-mid)]">
+                {formatDateTime(currentOrder.pickupDatetime, locale)} → {formatDateTime(currentOrder.returnDatetime, locale)}
+                {" · "}
+                {t.duration(length.days, length.hours)}
+                {currentOrder.renterName ? ` · ${currentOrder.renterName}` : ""}
+              </p>
               {/* Only the read-only notice: the caption for editors
                   ("Calendar and Orders open the same detail panel")
                   said nothing an operator acts on. */}
@@ -1579,25 +1778,6 @@ export function OrderDetailModal({
                   <span className="hidden sm:inline">{t.viewOnTuro}</span>
                 </a>
               ) : null}
-              {!readOnly ? (
-                <button
-                  type="button"
-                  onClick={syncOwnerShare}
-                  disabled={!selectedOwnerId || isSaving || isSyncingOwner || isDeleting}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-emerald-600 bg-emerald-600 px-2.5 text-[12px] font-semibold text-white transition hover:border-emerald-700 hover:bg-emerald-700 disabled:cursor-not-allowed disabled:border-[var(--line)] disabled:bg-[var(--surface-muted)] disabled:text-[color:var(--ink-soft)]"
-                  title={selectedOwnerId ? t.ownerShareHelp : t.ownerShareNotAssigned}
-                  aria-label={t.ownerShareSync}
-                >
-                  <Share2 className={cn("h-3.5 w-3.5", isSyncingOwner && "motion-safe:animate-pulse")} aria-hidden />
-                  <span className="hidden sm:inline">
-                    {isSyncingOwner
-                      ? t.ownerShareSyncing
-                      : ownerShareSyncedAt
-                        ? t.ownerShareResync
-                        : t.ownerShareSync}
-                  </span>
-                </button>
-              ) : null}
               <button
                 type="button"
                 onClick={onClose}
@@ -1608,610 +1788,754 @@ export function OrderDetailModal({
               </button>
             </div>
           </div>
+          {/* One tab at a time: what the trip is, what it was paid, what
+              the owner gets, and its files. The panel was one column a
+              phone scrolled through four screens of; each tab now fits
+              about one. Switching tabs never discards an edit: a field
+              being edited is on the tab it was opened from, and saving
+              still saves one field at a time. */}
+          <div
+            role="tablist"
+            aria-label={t.title}
+            className="-mx-3 -mb-2 mt-1.5 flex gap-1 overflow-x-auto border-t border-[var(--line)] px-3 sm:-mx-4 sm:-mb-2.5 sm:px-4"
+          >
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={cn(
+                  "relative -mb-px shrink-0 whitespace-nowrap border-b-2 px-2.5 py-2 text-[12.5px] font-semibold transition",
+                  activeTab === tab.key
+                    ? "border-[var(--ink)] text-[color:var(--ink)]"
+                    : "border-transparent text-[color:var(--ink-soft)] hover:text-[color:var(--ink)]",
+                )}
+              >
+                {tab.label}
+                {tab.badge ? (
+                  <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-900">
+                    {tab.badge}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="px-3 py-3 sm:px-4">
-          {/* The trip itself, as one card: when the car goes out, how
-              long, when it comes back, and where. These were four equal
-              boxes among twelve, so the two facts every visit to this
-              panel is about -- the handover times -- read no louder than
-              the contract number. The times are the largest type here;
-              each part still edits in place. While a time is being
-              edited the card stacks, because a date and a clock field do
-              not fit in half a phone. */}
-          <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-1.5 sm:p-2">
-            <div
-              className={cn(
-                "grid min-w-0 items-stretch gap-1",
-                editingTime ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-2",
-              )}
-            >
-              <EditableField variant="bare" labelText={t.pickupShort} {...fieldChrome("pickupTime")}>
-                {editingField === "pickupTime" ? (
-                  /* One field, two parts. The date and the clock time are
-                     a single fact -- when the car changes hands -- and two
-                     separate boxes made it read as two. Divided by a rule
-                     rather than a border so it stays one control. */
-                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-2">
-                    <input
-                      value={draft.pickupDate}
-                      onChange={(event) => updateDraft({ pickupDate: event.target.value })}
-                      inputMode="numeric"
-                      placeholder="yyyy/mm/dd"
-                      autoFocus
-                      className={inputClass}
-                    />
-                    <span aria-hidden className="h-4 w-px bg-[rgba(17,19,24,0.12)]" />
-                    <input
-                      value={draft.pickupTime}
-                      onChange={(event) => updateDraft({ pickupTime: event.target.value })}
-                      inputMode="numeric"
-                      placeholder="HH:mm"
-                      className={inputClass}
-                    />
-                  </div>
-                ) : (
-                  <TripMoment value={currentOrder.pickupDatetime} locale={locale} />
-                )}
-              </EditableField>
+        <div className="px-3 py-3 sm:px-4" role="tabpanel">
+          {visitedTabs.has("order") ? (
+            <div hidden={activeTab !== "order"}>
 
-              {!editingTime ? (
-                <div className="flex flex-col items-center justify-center gap-0.5 pt-3">
-                  <span className="whitespace-nowrap rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[color:var(--ink)]">
-                    {t.duration(length.days, length.hours)}
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-[color:var(--ink-soft)]" aria-hidden />
+            <>
+          {/* The trip itself, as one card: when the car goes out, how
+                long, when it comes back, and where. These were four equal
+                boxes among twelve, so the two facts every visit to this
+                panel is about -- the handover times -- read no louder than
+                the contract number. The times are the largest type here;
+                each part still edits in place. While a time is being
+                edited the card stacks, because a date and a clock field do
+                not fit in half a phone. */}
+            <section
+            className={cn(
+              "rounded-lg border border-[var(--line)] p-1.5 sm:p-2",
+              turoLocked ? "bg-[var(--surface-muted)]" : "bg-[var(--surface)]",
+            )}
+          >
+            {turoLocked ? (
+              <div className="mb-1 flex items-center justify-between gap-2 px-1">
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[color:var(--ink-soft)]">
+                  <Lock className="h-3 w-3" aria-hidden />
+                  {t.turoLockedCaption}
+                </span>
+                {!readOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => setTuroUnlocked(true)}
+                    className="tap-compact rounded px-1.5 text-[11px] font-semibold text-[var(--accent)] transition hover:bg-white"
+                  >
+                    {t.turoEditAnyway}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+              <div
+                className={cn(
+                  "grid min-w-0 items-stretch gap-1",
+                  editingTime ? "grid-cols-1" : "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-2",
+                )}
+              >
+                <EditableField variant="bare" labelText={t.pickupShort} {...fieldChrome("pickupTime")}>
+                  {editingField === "pickupTime" ? (
+                    /* One field, two parts. The date and the clock time are
+                       a single fact -- when the car changes hands -- and two
+                       separate boxes made it read as two. Divided by a rule
+                       rather than a border so it stays one control. */
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-2">
+                      <input
+                        value={draft.pickupDate}
+                        onChange={(event) => updateDraft({ pickupDate: event.target.value })}
+                        inputMode="numeric"
+                        placeholder="yyyy/mm/dd"
+                        autoFocus
+                        className={inputClass}
+                      />
+                      <span aria-hidden className="h-4 w-px bg-[rgba(17,19,24,0.12)]" />
+                      <input
+                        value={draft.pickupTime}
+                        onChange={(event) => updateDraft({ pickupTime: event.target.value })}
+                        inputMode="numeric"
+                        placeholder="HH:mm"
+                        className={inputClass}
+                      />
+                    </div>
+                  ) : (
+                    <TripMoment value={currentOrder.pickupDatetime} locale={locale} />
+                  )}
+                </EditableField>
+
+                {!editingTime ? (
+                  <div className="flex flex-col items-center justify-center gap-0.5 pt-3">
+                    <span className="whitespace-nowrap rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[color:var(--ink)]">
+                      {t.duration(length.days, length.hours)}
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-[color:var(--ink-soft)]" aria-hidden />
+                  </div>
+                ) : null}
+
+                <EditableField variant="bare" labelText={t.returnShort} {...fieldChrome("returnTime")}>
+                  {editingField === "returnTime" ? (
+                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-2">
+                      <input
+                        value={draft.returnDate}
+                        onChange={(event) => updateDraft({ returnDate: event.target.value })}
+                        inputMode="numeric"
+                        placeholder="yyyy/mm/dd"
+                        autoFocus
+                        className={inputClass}
+                      />
+                      <span aria-hidden className="h-4 w-px bg-[rgba(17,19,24,0.12)]" />
+                      <input
+                        value={draft.returnTime}
+                        onChange={(event) => updateDraft({ returnTime: event.target.value })}
+                        inputMode="numeric"
+                        placeholder="HH:mm"
+                        className={inputClass}
+                      />
+                    </div>
+                  ) : (
+                    <TripMoment value={currentOrder.returnDatetime} locale={locale} />
+                  )}
+                </EditableField>
+              </div>
+
+              {/* Where. One line when the car comes back to where it left,
+                  which is most trips -- the same airport twice was a whole
+                  row of repetition. Editing that line moves both. */}
+              {showCombinedLocation ? (
+                <div className="mt-1 border-t border-[var(--line)] pt-1">
+                  <EditableField variant="bare" labelText={t.sameLocation} {...fieldChrome("locations")}>
+                    <LocationInput
+                      value={editingField === "locations" ? draft.pickupLocation : pickupLocation}
+                      onChange={(value) => updateDraft({ pickupLocation: value, returnLocation: value })}
+                      editing={editingField === "locations"}
+                      className={inputClass}
+                    />
+                  </EditableField>
+                </div>
+              ) : showPickupLocation || showReturnLocation ? (
+                <div className="mt-1 grid min-w-0 grid-cols-2 gap-1 border-t border-[var(--line)] pt-1 sm:gap-2">
+                  {showPickupLocation ? (
+                    <EditableField
+                      variant="bare"
+                      className={cn(!showReturnLocation && "col-span-2")}
+                      labelText={t.pickupLocation}
+                      {...fieldChrome("pickupLocation")}
+                    >
+                      <LocationInput
+                        value={editingField === "pickupLocation" ? draft.pickupLocation : pickupLocation}
+                        onChange={(value) => updateDraft({ pickupLocation: value })}
+                        editing={editingField === "pickupLocation"}
+                        className={inputClass}
+                      />
+                    </EditableField>
+                  ) : null}
+                  {showReturnLocation ? (
+                    <EditableField
+                      variant="bare"
+                      className={cn(!showPickupLocation && "col-span-2")}
+                      labelText={t.returnLocation}
+                      {...fieldChrome("returnLocation")}
+                    >
+                      <LocationInput
+                        value={editingField === "returnLocation" ? draft.returnLocation : returnLocation}
+                        onChange={(value) => updateDraft({ returnLocation: value })}
+                        editing={editingField === "returnLocation"}
+                        className={inputClass}
+                      />
+                    </EditableField>
+                  ) : null}
                 </div>
               ) : null}
+            </section>
 
-              <EditableField variant="bare" labelText={t.returnShort} {...fieldChrome("returnTime")}>
-                {editingField === "returnTime" ? (
-                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_4.5rem] items-center gap-2">
-                    <input
-                      value={draft.returnDate}
-                      onChange={(event) => updateDraft({ returnDate: event.target.value })}
-                      inputMode="numeric"
-                      placeholder="yyyy/mm/dd"
-                      autoFocus
-                      className={inputClass}
-                    />
-                    <span aria-hidden className="h-4 w-px bg-[rgba(17,19,24,0.12)]" />
-                    <input
-                      value={draft.returnTime}
-                      onChange={(event) => updateDraft({ returnTime: event.target.value })}
-                      inputMode="numeric"
-                      placeholder="HH:mm"
-                      className={inputClass}
-                    />
-                  </div>
-                ) : (
-                  <TripMoment value={currentOrder.returnDatetime} locale={locale} />
-                )}
-              </EditableField>
-            </div>
+            {/* Where exactly the car is handed over. The guest's most
+                common question is "where is the car", and the AI answers
+                it from here. */}
+            {currentOrder.id ? (
+              <OrderHandoverPanel
+                orderId={currentOrder.id}
+                locale={locale}
+                readOnly={readOnly}
+                spots={{
+                  pickupSpot: currentOrder.pickupSpot ?? null,
+                  returnSpot: currentOrder.returnSpot ?? null,
+                  handoverNote: currentOrder.handoverNote ?? null,
+                }}
+                onSaved={(spots) => {
+                  const next = { ...currentOrder, ...spots };
+                  setCurrentOrder(next);
+                  onSaved?.(next);
+                }}
+              />
+            ) : null}
 
-            {/* Where. One line when the car comes back to where it left,
-                which is most trips -- the same airport twice was a whole
-                row of repetition. Editing that line moves both. */}
-            {showCombinedLocation ? (
-              <div className="mt-1 border-t border-[var(--line)] pt-1">
-                <EditableField variant="bare" labelText={t.sameLocation} {...fieldChrome("locations")}>
-                  <LocationInput
-                    value={editingField === "locations" ? draft.pickupLocation : pickupLocation}
-                    onChange={(value) => updateDraft({ pickupLocation: value, returnLocation: value })}
-                    editing={editingField === "locations"}
-                    className={inputClass}
+            {/* The message a guest collects the car with when nobody is
+                there; the phone assistant sends it from Turo, so a Turo
+                trip only. Rebuilt when the handover above changes. */}
+            {currentOrder.id && currentOrder.source === "turo" && currentOrder.externalOrderId ? (
+              <OrderPickupInfoCard
+                // A fresh card per trip: nothing typed on one trip carries
+                // over to the next.
+                key={currentOrder.id}
+                orderId={currentOrder.id}
+                locale={locale}
+                readOnly={readOnly}
+                refreshKey={[
+                  // Everything the text can be filled from.
+                  currentOrder.pickupSpot,
+                  currentOrder.returnSpot,
+                  currentOrder.handoverNote,
+                  currentOrder.pickupDatetime,
+                  currentOrder.returnDatetime,
+                  currentOrder.pickupLocation,
+                  currentOrder.returnLocation,
+                  currentOrder.renterName,
+                  currentOrder.vehicleId,
+                  currentOrder.externalOrderId,
+                ].join("|")}
+              />
+            ) : null}
+
+            {/* A note is an instruction for the handover ("child seat",
+                "late return approved"), so it sits right under the trip
+                rather than below the accounting where it was easy to miss. */}
+            {showField("notes") ? (
+              <div className="mt-2">
+                <EditableField variant="note" labelText={t.notes} {...fieldChrome("notes")}>
+                  <textarea
+                    value={editingField === "notes" ? draft.notes : currentOrder.notes ?? ""}
+                    onChange={(event) => updateDraft({ notes: event.target.value })}
+                    readOnly={editingField !== "notes"}
+                    autoFocus={editingField === "notes"}
+                    rows={editingField === "notes" ? 4 : Math.min(4, Math.max(1, (currentOrder.notes ?? "").split("\n").length))}
+                    className="w-full min-w-0 max-w-full resize-none border-0 bg-transparent p-0 text-[13px] text-[color:var(--ink)] outline-none"
                   />
                 </EditableField>
               </div>
-            ) : showPickupLocation || showReturnLocation ? (
-              <div className="mt-1 grid min-w-0 grid-cols-2 gap-1 border-t border-[var(--line)] pt-1 sm:gap-2">
-                {showPickupLocation ? (
-                  <EditableField
-                    variant="bare"
-                    className={cn(!showReturnLocation && "col-span-2")}
-                    labelText={t.pickupLocation}
-                    {...fieldChrome("pickupLocation")}
-                  >
-                    <LocationInput
-                      value={editingField === "pickupLocation" ? draft.pickupLocation : pickupLocation}
-                      onChange={(value) => updateDraft({ pickupLocation: value })}
-                      editing={editingField === "pickupLocation"}
-                      className={inputClass}
-                    />
-                  </EditableField>
-                ) : null}
-                {showReturnLocation ? (
-                  <EditableField
-                    variant="bare"
-                    className={cn(!showPickupLocation && "col-span-2")}
-                    labelText={t.returnLocation}
-                    {...fieldChrome("returnLocation")}
-                  >
-                    <LocationInput
-                      value={editingField === "returnLocation" ? draft.returnLocation : returnLocation}
-                      onChange={(value) => updateDraft({ returnLocation: value })}
-                      editing={editingField === "returnLocation"}
-                      className={inputClass}
-                    />
-                  </EditableField>
-                ) : null}
-              </div>
             ) : null}
-          </section>
 
-          {/* Where exactly the car is handed over. The guest's most
-              common question is "where is the car", and the AI answers
-              it from here. */}
-          {currentOrder.id ? (
-            <OrderHandoverPanel
-              orderId={currentOrder.id}
-              locale={locale}
-              readOnly={readOnly}
-              spots={{
-                pickupSpot: currentOrder.pickupSpot ?? null,
-                returnSpot: currentOrder.returnSpot ?? null,
-                handoverNote: currentOrder.handoverNote ?? null,
-              }}
-              onSaved={(spots) => {
-                const next = { ...currentOrder, ...spots };
-                setCurrentOrder(next);
-                onSaved?.(next);
-              }}
-            />
-          ) : null}
-
-          {/* The message a guest collects the car with when nobody is
-              there; the phone assistant sends it from Turo, so a Turo
-              trip only. Rebuilt when the handover above changes. */}
-          {currentOrder.id && currentOrder.source === "turo" && currentOrder.externalOrderId ? (
-            <OrderPickupInfoCard
-              // A fresh card per trip: nothing typed on one trip carries
-              // over to the next.
-              key={currentOrder.id}
-              orderId={currentOrder.id}
-              locale={locale}
-              readOnly={readOnly}
-              refreshKey={[
-                // Everything the text can be filled from.
-                currentOrder.pickupSpot,
-                currentOrder.returnSpot,
-                currentOrder.handoverNote,
-                currentOrder.pickupDatetime,
-                currentOrder.returnDatetime,
-                currentOrder.pickupLocation,
-                currentOrder.returnLocation,
-                currentOrder.renterName,
-                currentOrder.vehicleId,
-                currentOrder.externalOrderId,
-              ].join("|")}
-            />
-          ) : null}
-
-          {/* A note is an instruction for the handover ("child seat",
-              "late return approved"), so it sits right under the trip
-              rather than below the accounting where it was easy to miss. */}
-          {showField("notes") ? (
-            <div className="mt-2">
-              <EditableField variant="note" labelText={t.notes} {...fieldChrome("notes")}>
-                <textarea
-                  value={editingField === "notes" ? draft.notes : currentOrder.notes ?? ""}
-                  onChange={(event) => updateDraft({ notes: event.target.value })}
-                  readOnly={editingField !== "notes"}
-                  autoFocus={editingField === "notes"}
-                  rows={editingField === "notes" ? 4 : Math.min(4, Math.max(1, (currentOrder.notes ?? "").split("\n").length))}
-                  className="w-full min-w-0 max-w-full resize-none border-0 bg-transparent p-0 text-[13px] text-[color:var(--ink)] outline-none"
+            {/* Who, and the two fields that change what the trip is: its
+                status and its car. Two columns from the narrowest phone
+                up; the phone is only here when there is one. */}
+            <div className="mt-2 grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2">
+              <EditableField labelText={t.renter} {...fieldChrome("renterName")}>
+                <input
+                  value={editingField === "renterName" ? draft.renterName : currentOrder.renterName}
+                  onChange={(event) => updateDraft({ renterName: event.target.value })}
+                  readOnly={editingField !== "renterName"}
+                  autoFocus={editingField === "renterName"}
+                  className={inputClass}
                 />
               </EditableField>
-            </div>
-          ) : null}
 
-          {/* Who, and the two fields that change what the trip is: its
-              status and its car. Two columns from the narrowest phone
-              up; the phone is only here when there is one. */}
-          <div className="mt-2 grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2 lg:grid-cols-4">
-            <EditableField labelText={t.renter} {...fieldChrome("renterName")}>
-              <input
-                value={editingField === "renterName" ? draft.renterName : currentOrder.renterName}
-                onChange={(event) => updateDraft({ renterName: event.target.value })}
-                readOnly={editingField !== "renterName"}
-                autoFocus={editingField === "renterName"}
-                className={inputClass}
-              />
-            </EditableField>
-
-            {showField("renterPhone") ? (
-              <EditableField labelText={t.phone} {...fieldChrome("renterPhone")}>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <input
-                    type="tel"
-                    value={editingField === "renterPhone" ? draft.renterPhone : displayPhone}
-                    onChange={(event) => updateDraft({ renterPhone: event.target.value })}
-                    readOnly={editingField !== "renterPhone"}
-                    autoFocus={editingField === "renterPhone"}
-                    className={inputClass}
-                  />
-                  {editingField !== "renterPhone" && !maskSensitive && currentOrder.renterPhone ? (
-                    <a
-                      href={`tel:${currentOrder.renterPhone.replace(/[^\d+]/g, "")}`}
-                      title={t.call}
-                      aria-label={t.call}
-                      className="tap-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--accent)] transition hover:bg-[var(--surface-muted)]"
-                    >
-                      <Phone className="h-3.5 w-3.5" aria-hidden />
-                    </a>
-                  ) : null}
-                </span>
-              </EditableField>
-            ) : null}
-
-            <EditableField labelText={t.status} {...fieldChrome("status")}>
-              {editingField === "status" ? (
-                <SearchableSelect
-                  value={draft.status}
-                  onChange={(value) => updateDraft({ status: value as EditableOrder["status"] })}
-                  options={statusOptions.map((option) => ({
-                    value: option.value,
-                    label: option.label,
-                  }))}
-                  placeholder={t.status}
-                  searchPlaceholder={t.status}
-                  className={selectInputClass}
-                />
-              ) : (
-                <span className={cn(inputClass, "flex items-center")}>{getStatusLabel(currentOrder.status, locale)}</span>
-              )}
-            </EditableField>
-
-            <EditableField
-              className={cn(!showField("renterPhone") && "col-span-2 lg:col-span-2", editingField === "vehicleId" && "col-span-2")}
-              labelText={t.vehicle}
-              {...fieldChrome("vehicleId")}
-            >
-              {editingField === "vehicleId" ? (
-                <SearchableSelect
-                  value={draft.vehicleId}
-                  onChange={(value) => updateDraft({ vehicleId: value })}
-                  options={vehicleOptions.map((vehicle) => ({
-                    value: vehicle.id,
-                    label: vehicle.plateNumber ? `${vehicle.plateNumber} · ${vehicle.label}` : vehicle.label,
-                    searchText: [vehicle.plateNumber, vehicle.label, vehicle.secondaryLabel, vehicle.ownerName]
-                      .filter(Boolean)
-                      .join(" "),
-                  }))}
-                  placeholder={t.vehicle}
-                  searchPlaceholder={t.vehicle}
-                  className={selectInputClass}
-                />
-              ) : (
-                <span className={cn(inputClass, "flex items-center")}>
-                  {currentOrder.vehiclePlateNumber
-                    ? `${currentOrder.vehiclePlateNumber} · ${currentOrder.vehicleName}`
-                    : currentOrder.vehicleName}
-                </span>
-              )}
-            </EditableField>
-
-            {/* Billing for days the booking did not pay for, right under
-                the times that decide them: move the return, see what is
-                owed, charge it. Direct bookings only -- the panel renders
-                nothing for any other order, and Turo trips are billed by
-                Turo, so they skip the fetch. Keyed on the saved times, not
-                the draft, so it re-prices once a new time is saved and
-                never while one is half typed. */}
-            {currentOrder.source !== "turo" ? (
-              <div className="col-span-2 empty:hidden lg:col-span-4">
-                <BookingExtraChargePanel
-                  key={`${currentOrder.id}:${currentOrder.pickupDatetime}:${currentOrder.returnDatetime}`}
-                  locale={locale}
-                  orderId={currentOrder.id}
-                />
-              </div>
-            ) : null}
-
-            {/* Cancelling a paid online booking, with its refund decided
-                first. The status field and delete refuse to do it for such
-                a booking and scroll here instead. Renders nothing for any
-                other order. Done closes the dialog: the order it showed is
-                now cancelled, and possibly in the trash. */}
-            {currentOrder.source !== "turo" ? (
-              <div ref={cancelPanelRef} className="col-span-2 empty:hidden lg:col-span-4">
-                <DirectBookingCancelPanel
-                  key={`${currentOrder.id}:${currentOrder.status}`}
-                  locale={locale}
-                  orderId={currentOrder.id}
-                  onDone={() => {
-                    router.refresh();
-                    onClose();
-                  }}
-                />
-              </div>
-            ) : null}
-
-            {/* Pick-up and return photos and the odometer. Full width: two
-                photo grids side by side. Renders nothing for an order that
-                is not a direct booking. */}
-            {currentOrder.source !== "turo" ? (
-              <div className="col-span-2 empty:hidden lg:col-span-4">
-                <DirectBookingHandoverPanel locale={locale} orderId={currentOrder.id} />
-              </div>
-            ) : null}
-          </div>
-
-          {/* Accounting, read top to bottom like a statement: what came
-              in, what was taken off, the charges that are not Turo's, and
-              what is left -- then, on a trip with an owner, what the trip
-              comes to for the owner, kept apart from the net so the two
-              are never mistaken for each other. No subtotals per group:
-              more totals beside the net read as rival answers to "what did
-              this trip make". Each amount edits on its own line, and the
-              ticks on the right say which lines count toward the owner's
-              share. Deposit, payment method and contract number are not
-              money in or out, so they stay boxes below. */}
-          <div className="mt-2.5 rounded-lg border border-[rgba(17,19,24,0.1)] bg-[var(--surface-muted)]/50 p-2 sm:p-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[color:var(--ink-soft)]">
-                {t.accounting}
-              </p>
-              {ledger.hasOwner ? (
-                <span className="pr-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[color:var(--ink-soft)]">
-                  {t.ledgerShareColumn}
-                </span>
-              ) : null}
-            </div>
-            <div className="mt-1.5 overflow-hidden rounded-md border border-[rgba(17,19,24,0.1)] bg-[var(--surface)]">
-              {ledger.sections.map(({ section, title, lines }) =>
-                lines.length > 0 || ledger.canAdd ? (
-                  <section key={section} className="border-b border-[var(--line)] px-3 py-2">
-                    <div className="flex items-center gap-1.5">
-                      <h4 className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--ink-soft)]">{title}</h4>
-                      {ledger.canAdd ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (editingField) cancelField();
-                            setLineEditing(null);
-                            setAdding(adding === section ? null : section);
-                            setAddLabel("");
-                            setAddAmount("");
-                          }}
-                          title={t.ledgerAddLine(title)}
-                          aria-label={t.ledgerAddLine(title)}
-                          aria-expanded={adding === section}
-                          className={cn(
-                            "tap-compact flex h-5 w-5 items-center justify-center rounded-full border transition",
-                            adding === section
-                              ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                              : "border-[var(--line)] text-[color:var(--ink-soft)] hover:border-[var(--accent)] hover:text-[var(--accent)]",
-                          )}
-                        >
-                          <Plus className="h-3 w-3" aria-hidden />
-                        </button>
-                      ) : null}
-                    </div>
-                    <ul className="mt-1 space-y-0.5">
-                      {lines.map((line) => (
-                        <LedgerRow key={line.key} line={line} locale={locale} copy={t} showShareColumn={ledger.hasOwner}>
-                          {line.key === "__cleaning" && editingField === "cleaningFee" ? (
-                            <div className="mt-1 grid gap-1 rounded-md bg-[var(--surface-muted)] px-2 py-1.5">
-                              <label className="flex min-w-0 items-center gap-2">
-                                <span className="shrink-0 text-[10px] uppercase tracking-[0.13em] text-[color:var(--ink-soft)]">
-                                  {t.cleaningFeeFrom}
-                                </span>
-                                <input
-                                  value={draft.cleaningFeeFrom}
-                                  onChange={(event) => updateDraft({ cleaningFeeFrom: event.target.value })}
-                                  type="date"
-                                  className={inputClass}
-                                />
-                              </label>
-                              <p className="text-[11px] leading-4 text-[color:var(--ink-soft)]">{t.cleaningFeeHint}</p>
-                            </div>
-                          ) : null}
-                        </LedgerRow>
-                      ))}
-                      {adding === section ? (
-                        <li
-                          className="flex min-w-0 items-center gap-1.5 py-0.5"
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                              event.preventDefault();
-                              submitAdd();
-                            } else if (event.key === "Escape") {
-                              event.preventDefault();
-                              setAdding(null);
-                            }
-                          }}
-                        >
-                          <input
-                            value={addLabel}
-                            onChange={(event) => setAddLabel(event.target.value)}
-                            placeholder={t.ledgerAddName}
-                            aria-label={t.ledgerAddName}
-                            maxLength={80}
-                            autoFocus
-                            className="h-7 min-w-0 flex-1 rounded-md border border-[var(--line-strong)] bg-white px-2 text-[13px] text-[color:var(--ink)] outline-none focus:border-[var(--accent)]"
-                          />
-                          <span className="shrink-0 text-[13px] text-[color:var(--ink-soft)]">{section === "income" ? "+" : "−"}</span>
-                          <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={addAmount}
-                            onChange={(event) => setAddAmount(event.target.value)}
-                            placeholder="0.00"
-                            aria-label={t.ledgerAddAmount}
-                            className="h-7 w-24 shrink-0 rounded-md border border-[var(--line-strong)] bg-white px-2 text-right text-[13px] tabular-nums text-[color:var(--ink)] outline-none focus:border-[var(--accent)]"
-                          />
-                          <button
-                            type="button"
-                            onClick={submitAdd}
-                            disabled={lineBusy === `__add:${section}` || !addLabel.trim() || addAmount.trim() === ""}
-                            title={t.save}
-                            aria-label={t.save}
-                            className="tap-compact flex h-6 w-6 shrink-0 items-center justify-center rounded text-emerald-600 transition hover:bg-emerald-50 disabled:opacity-40"
-                          >
-                            <Save className="h-3.5 w-3.5" aria-hidden />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setAdding(null)}
-                            title={t.cancel}
-                            aria-label={t.cancel}
-                            className="tap-compact flex h-6 w-6 shrink-0 items-center justify-center rounded text-[color:var(--ink-soft)] transition hover:bg-[var(--surface-muted)]"
-                          >
-                            <X className="h-3.5 w-3.5" aria-hidden />
-                          </button>
-                        </li>
-                      ) : null}
-                      {lines.length === 0 && adding !== section ? (
-                        <li className="text-[12px] leading-6 text-[color:var(--ink-soft)]">—</li>
-                      ) : null}
-                    </ul>
-                  </section>
-                ) : null,
-              )}
-              <div className="-mt-px flex min-w-0 items-center justify-between gap-3 border-t-2 border-[var(--line-strong)] px-3 py-2.5">
-                <span className="text-[13px] font-semibold text-[color:var(--ink)]">{t.ledgerNet}</span>
-                <span className="flex items-center">
-                  {ledger.net != null ? (
-                    <span className={cn("text-[19px] font-semibold tabular-nums", ledger.net < 0 ? "text-rose-600" : "text-[color:var(--ink)]")}>
-                      {ledger.net < 0 ? "−" : ""}
-                      {formatCurrency(Math.abs(ledger.net), locale)}
-                    </span>
-                  ) : (
-                    <span className="text-[13px] text-[color:var(--ink-soft)]">—</span>
-                  )}
-                  {ledger.hasOwner ? <span aria-hidden className="ml-1.5 h-4 w-4" /> : null}
-                </span>
-              </div>
-              {ledger.ownerShare ? (
-                <div className="flex min-w-0 items-center justify-between gap-3 border-t border-dashed border-[var(--line)] bg-emerald-50/60 px-3 py-2">
-                  <span className="min-w-0 text-[13px] font-semibold text-emerald-800">{t.ledgerOwnerNet}</span>
-                  <span className="flex shrink-0 items-center">
-                    <span className="text-[17px] font-semibold tabular-nums text-emerald-800">
-                      {ledger.ownerShare.ownerNet < 0 ? "−" : ""}
-                      {formatCurrency(Math.abs(ledger.ownerShare.ownerNet), locale)}
-                    </span>
-                    <span aria-hidden className="ml-1.5 h-4 w-4" />
+              {showField("renterPhone") ? (
+                <EditableField labelText={t.phone} {...fieldChrome("renterPhone")}>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <input
+                      type="tel"
+                      value={editingField === "renterPhone" ? draft.renterPhone : displayPhone}
+                      onChange={(event) => updateDraft({ renterPhone: event.target.value })}
+                      readOnly={editingField !== "renterPhone"}
+                      autoFocus={editingField === "renterPhone"}
+                      className={inputClass}
+                    />
+                    {editingField !== "renterPhone" && !maskSensitive && currentOrder.renterPhone ? (
+                      <a
+                        href={`tel:${currentOrder.renterPhone.replace(/[^\d+]/g, "")}`}
+                        title={t.call}
+                        aria-label={t.call}
+                        className="tap-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--accent)] transition hover:bg-[var(--surface-muted)]"
+                      >
+                        <Phone className="h-3.5 w-3.5" aria-hidden />
+                      </a>
+                    ) : null}
                   </span>
+                </EditableField>
+              ) : null}
+
+              <EditableField labelText={t.status} {...fieldChrome("status")}>
+                {editingField === "status" ? (
+                  <SearchableSelect
+                    value={draft.status}
+                    onChange={(value) => updateDraft({ status: value as EditableOrder["status"] })}
+                    options={statusOptions.map((option) => ({
+                      value: option.value,
+                      label: option.label,
+                    }))}
+                    placeholder={t.status}
+                    searchPlaceholder={t.status}
+                    className={selectInputClass}
+                  />
+                ) : (
+                  <span className={cn(inputClass, "flex items-center")}>{getStatusLabel(currentOrder.status, locale)}</span>
+                )}
+              </EditableField>
+
+              <EditableField
+                className={cn(!showField("renterPhone") && "col-span-2", editingField === "vehicleId" && "col-span-2")}
+                labelText={t.vehicle}
+                {...fieldChrome("vehicleId")}
+              >
+                {editingField === "vehicleId" ? (
+                  <SearchableSelect
+                    value={draft.vehicleId}
+                    onChange={(value) => updateDraft({ vehicleId: value })}
+                    options={vehicleOptions.map((vehicle) => ({
+                      value: vehicle.id,
+                      label: vehicle.plateNumber ? `${vehicle.plateNumber} · ${vehicle.label}` : vehicle.label,
+                      searchText: [vehicle.plateNumber, vehicle.label, vehicle.secondaryLabel, vehicle.ownerName]
+                        .filter(Boolean)
+                        .join(" "),
+                    }))}
+                    placeholder={t.vehicle}
+                    searchPlaceholder={t.vehicle}
+                    className={selectInputClass}
+                  />
+                ) : (
+                  <span className={cn(inputClass, "flex items-center")}>
+                    {currentOrder.vehiclePlateNumber
+                      ? `${currentOrder.vehiclePlateNumber} · ${currentOrder.vehicleName}`
+                      : currentOrder.vehicleName}
+                  </span>
+                )}
+              </EditableField>
+
+              {/* Billing for days the booking did not pay for, right under
+                  the times that decide them: move the return, see what is
+                  owed, charge it. Direct bookings only -- the panel renders
+                  nothing for any other order, and Turo trips are billed by
+                  Turo, so they skip the fetch. Keyed on the saved times, not
+                  the draft, so it re-prices once a new time is saved and
+                  never while one is half typed. */}
+              {currentOrder.source !== "turo" ? (
+                <div className="col-span-2 empty:hidden">
+                  <BookingExtraChargePanel
+                    key={`${currentOrder.id}:${currentOrder.pickupDatetime}:${currentOrder.returnDatetime}`}
+                    locale={locale}
+                    orderId={currentOrder.id}
+                  />
+                </div>
+              ) : null}
+
+              {/* Cancelling a paid online booking, with its refund decided
+                  first. The status field and delete refuse to do it for such
+                  a booking and scroll here instead. Renders nothing for any
+                  other order. Done closes the dialog: the order it showed is
+                  now cancelled, and possibly in the trash. */}
+              {currentOrder.source !== "turo" ? (
+                <div ref={cancelPanelRef} className="col-span-2 empty:hidden">
+                  <DirectBookingCancelPanel
+                    key={`${currentOrder.id}:${currentOrder.status}`}
+                    locale={locale}
+                    orderId={currentOrder.id}
+                    onDone={() => {
+                      router.refresh();
+                      onClose();
+                    }}
+                  />
+                </div>
+              ) : null}
+
+              {/* Pick-up and return photos and the odometer. Full width: two
+                  photo grids side by side. Renders nothing for an order that
+                  is not a direct booking. */}
+              {currentOrder.source !== "turo" ? (
+                <div className="col-span-2 empty:hidden">
+                  <DirectBookingHandoverPanel locale={locale} orderId={currentOrder.id} />
                 </div>
               ) : null}
             </div>
 
-            {showField("depositAmount") || showField("paymentMethod") || showField("contractNumber") ? (
-              <div className="mt-2 grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2 lg:grid-cols-3">
-                {showField("depositAmount") ? (
-                  <EditableField labelText={t.deposit} {...fieldChrome("depositAmount")}>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={
-                        editingField === "depositAmount"
-                          ? draft.depositAmount
-                          : formatCurrencyInputValue(currentOrder.depositAmount)
-                      }
-                      onChange={(event) => updateDraft({ depositAmount: event.target.value })}
-                      onBlur={(event) => updateDraft({ depositAmount: formatCurrencyInputText(event.target.value) })}
-                      readOnly={editingField !== "depositAmount"}
-                      autoFocus={editingField === "depositAmount"}
-                      className={inputClass}
-                    />
-                  </EditableField>
-                ) : null}
-
-                {showField("paymentMethod") ? (
-                  <EditableField labelText={t.paymentMethod} {...fieldChrome("paymentMethod")}>
-                    <input
-                      value={editingField === "paymentMethod" ? draft.paymentMethod : currentOrder.paymentMethod ?? ""}
-                      onChange={(event) => updateDraft({ paymentMethod: event.target.value })}
-                      readOnly={editingField !== "paymentMethod"}
-                      autoFocus={editingField === "paymentMethod"}
-                      className={inputClass}
-                    />
-                  </EditableField>
-                ) : null}
-
-                {showField("contractNumber") ? (
-                  <EditableField labelText={t.contractNumber} {...fieldChrome("contractNumber")}>
-                    <input
-                      value={editingField === "contractNumber" ? draft.contractNumber : currentOrder.contractNumber ?? ""}
-                      onChange={(event) => updateDraft({ contractNumber: event.target.value })}
-                      readOnly={editingField !== "contractNumber"}
-                      autoFocus={editingField === "contractNumber"}
-                      className={inputClass}
-                    />
-                  </EditableField>
-                ) : null}
+          {/* Every field that is empty, as one row of chips. Pressing one
+                opens that field for editing in its usual place. Before, a
+                Turo trip showed four blank boxes -- deposit, payment
+                method, contract, notes -- that Turo never fills. */}
+            {!readOnly && orderChips.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 px-0.5">
+                <span className="text-[11px] text-[color:var(--ink-soft)]">{t.addField}</span>
+                {orderChips.map(([field, label]) => (
+                  <button
+                    key={field}
+                    type="button"
+                    onClick={() => openField(field)}
+                    disabled={isSaving}
+                    className="tap-compact inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-[var(--line-strong)] px-2.5 text-[12px] text-[color:var(--ink-mid)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden />
+                    {label}
+                  </button>
+                ))}
               </div>
             ) : null}
 
-            {/* What this particular trip is charged, when that is not
-                the car's current fee. Without it, editing an old trip
-                looks like the fee failed to save -- the box holds the
-                car's price and the statement holds the trip's. */}
-            {currentOrder.cleaningFeeOnTrip != null &&
-            Math.abs((currentOrder.cleaningFeeOnTrip ?? 0) - (currentOrder.cleaningFee ?? 0)) >=
-              0.005 ? (
-              <p className="mt-2 text-[11px] leading-4 text-amber-700">
-                {t.cleaningFeeOnTrip(formatCurrency(currentOrder.cleaningFeeOnTrip, locale))}
-              </p>
+          {/* Names what the red bar is about. Without it, "Conflict"
+                sends the operator back to the calendar to find a trip
+                the server had already identified. */}
+            {conflicts.length > 0 ? (
+              <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+                <p className="font-semibold">{t.conflictHeading}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {conflicts.map((conflict) => (
+                    <li key={conflict.id}>
+                      {t.conflictRow(
+                        conflict.renterName,
+                        `${formatDateTime(conflict.pickupDatetime, locale)} → ${formatDateTime(
+                          conflict.returnDatetime,
+                          locale,
+                        )}`,
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
-          </div>
 
-          {/* Every field that is empty, as one row of chips. Pressing one
-              opens that field for editing in its usual place. Before, a
-              Turo trip showed four blank boxes -- deposit, payment
-              method, contract, notes -- that Turo never fills. */}
-          {!readOnly && addChips.length > 0 ? (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 px-0.5">
-              <span className="text-[11px] text-[color:var(--ink-soft)]">{t.addField}</span>
-              {addChips.map(([field, label]) => (
-                <button
-                  key={field}
-                  type="button"
-                  onClick={() => openField(field)}
-                  disabled={isSaving}
-                  className="tap-compact inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-[var(--line-strong)] px-2.5 text-[12px] text-[color:var(--ink-mid)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
-                >
-                  <Plus className="h-3 w-3" aria-hidden />
-                  {label}
-                </button>
-              ))}
+          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 px-1 text-[11px] text-[color:var(--ink-soft)]">
+              {currentOrder.createdBy ? (
+                <p>
+                  {t.createdBy}: <span className="font-semibold text-[color:var(--ink)]">{currentOrder.createdBy}</span>
+                </p>
+              ) : null}
+              {currentOrder.externalOrderId ? (
+                <p>
+                  {t.externalOrderId}:{" "}
+                  <span className="font-semibold text-[color:var(--ink)]">{currentOrder.externalOrderId}</span>
+                </p>
+              ) : null}
+            </div>
+
+            {currentOrder.id ? (
+              <OrderTimeline
+                orderId={currentOrder.id}
+                locale={locale}
+                refreshKey={`${currentOrder.status}:${currentOrder.totalPrice ?? ""}`}
+              />
+            ) : null}
+            </>
             </div>
           ) : null}
 
-          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 px-1 text-[11px] text-[color:var(--ink-soft)]">
-            {currentOrder.createdBy ? (
-              <p>
-                {t.createdBy}: <span className="font-semibold text-[color:var(--ink)]">{currentOrder.createdBy}</span>
-              </p>
-            ) : null}
-            {currentOrder.externalOrderId ? (
-              <p>
-                {t.externalOrderId}:{" "}
-                <span className="font-semibold text-[color:var(--ink)]">{currentOrder.externalOrderId}</span>
-              </p>
-            ) : null}
-          </div>
+          {visitedTabs.has("payment") ? (
+            <div hidden={activeTab !== "payment"}>
 
-          {/* Folded on a phone, where its upload buttons and grids were
-              the tallest thing in the panel; open on a wider screen. */}
-          {!readOnly ? (
-            <details
-              open={attachmentsOpen}
-              onToggle={(event) => setAttachmentsOpen((event.currentTarget as HTMLDetailsElement).open)}
-              className="group/files mt-2.5 rounded-lg border border-[color:var(--line)] bg-white/58 p-2 sm:p-2.5"
-            >
-              <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[color:var(--ink-soft)] [&::-webkit-details-marker]:hidden">
-                <span aria-hidden className="inline-block transition group-open/files:rotate-90">›</span>
-                {t.attachments}
-              </summary>
-              <div className="mt-1.5">
-                <OrderAttachments orderId={currentOrder.id} locale={locale} compact />
+            <>
+              {/* Accounting, read top to bottom like a statement: what came
+                  in, what was taken off, the charges that are not Turo's, and
+                  what is left. No subtotals per group: more totals beside the
+                  net read as rival answers to "what did this trip make". The
+                  owner's reading of the same lines is on the owner tab.
+                  Deposit, payment method and contract number are not money
+                  in or out, so they stay boxes below. */}
+            <div className="mt-2.5 rounded-lg border border-[rgba(17,19,24,0.1)] bg-[var(--surface-muted)]/50 p-2 sm:p-2.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[color:var(--ink-soft)]">
+                  {t.accounting}
+                </p>
               </div>
-            </details>
+              {renderStatement("payment")}
+            {showField("depositAmount") || showField("paymentMethod") || showField("contractNumber") ? (
+                <div className="mt-2 grid min-w-0 grid-cols-2 gap-1.5 sm:gap-2 lg:grid-cols-3">
+                  {showField("depositAmount") ? (
+                    <EditableField labelText={t.deposit} {...fieldChrome("depositAmount")}>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={
+                          editingField === "depositAmount"
+                            ? draft.depositAmount
+                            : formatCurrencyInputValue(currentOrder.depositAmount)
+                        }
+                        onChange={(event) => updateDraft({ depositAmount: event.target.value })}
+                        onBlur={(event) => updateDraft({ depositAmount: formatCurrencyInputText(event.target.value) })}
+                        readOnly={editingField !== "depositAmount"}
+                        autoFocus={editingField === "depositAmount"}
+                        className={inputClass}
+                      />
+                    </EditableField>
+                  ) : null}
+
+                  {showField("paymentMethod") ? (
+                    <EditableField labelText={t.paymentMethod} {...fieldChrome("paymentMethod")}>
+                      <input
+                        value={editingField === "paymentMethod" ? draft.paymentMethod : currentOrder.paymentMethod ?? ""}
+                        onChange={(event) => updateDraft({ paymentMethod: event.target.value })}
+                        readOnly={editingField !== "paymentMethod"}
+                        autoFocus={editingField === "paymentMethod"}
+                        className={inputClass}
+                      />
+                    </EditableField>
+                  ) : null}
+
+                  {showField("contractNumber") ? (
+                    <EditableField labelText={t.contractNumber} {...fieldChrome("contractNumber")}>
+                      <input
+                        value={editingField === "contractNumber" ? draft.contractNumber : currentOrder.contractNumber ?? ""}
+                        onChange={(event) => updateDraft({ contractNumber: event.target.value })}
+                        readOnly={editingField !== "contractNumber"}
+                        autoFocus={editingField === "contractNumber"}
+                        className={inputClass}
+                      />
+                    </EditableField>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* What this particular trip is charged, when that is not
+                  the car's current fee. Without it, editing an old trip
+                  looks like the fee failed to save -- the box holds the
+                  car's price and the statement holds the trip's. */}
+              {currentOrder.cleaningFeeOnTrip != null &&
+              Math.abs((currentOrder.cleaningFeeOnTrip ?? 0) - (currentOrder.cleaningFee ?? 0)) >=
+                0.005 ? (
+                <p className="mt-2 text-[11px] leading-4 text-amber-700">
+                  {t.cleaningFeeOnTrip(formatCurrency(currentOrder.cleaningFeeOnTrip, locale))}
+                </p>
+              ) : null}
+              </div>
+          {/* Every field that is empty, as one row of chips. Pressing one
+                opens that field for editing in its usual place. Before, a
+                Turo trip showed four blank boxes -- deposit, payment
+                method, contract, notes -- that Turo never fills. */}
+            {!readOnly && paymentChips.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 px-0.5">
+                <span className="text-[11px] text-[color:var(--ink-soft)]">{t.addField}</span>
+                {paymentChips.map(([field, label]) => (
+                  <button
+                    key={field}
+                    type="button"
+                    onClick={() => openField(field)}
+                    disabled={isSaving}
+                    className="tap-compact inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-[var(--line-strong)] px-2.5 text-[12px] text-[color:var(--ink-mid)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden />
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+          {/* A long rental is not one payment, and a single totalPrice
+                cannot answer the only question anybody asks midway
+                through it: how much is still owed. */}
+            {/* Turo collects for its own trips, so a Turo trip shows the
+                schedule only once someone has written a row into it. */}
+            {!readOnly && paymentsLoaded && (currentOrder.source !== "turo" || payments.length > 0) ? (
+              <section className="mt-2.5 rounded-md border border-[var(--line)] bg-white/70 p-2 sm:p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[12px] font-semibold text-[var(--ink)]">{t.payments}</h3>
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                      outstanding <= 0.005
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-amber-100 text-amber-900",
+                    )}
+                  >
+                    {outstanding <= 0.005
+                      ? t.paymentsSettled
+                      : `${t.paymentsRemaining} ${formatCurrency(outstanding, locale)}`}
+                    {" · "}
+                    {t.paymentsTotalPaid} {formatCurrency(paidTotal, locale)}
+                  </span>
+                </div>
+
+                {payments.length > 0 ? (
+                  <div className="mt-2 grid gap-1.5">
+                    {payments.map((payment, index) => (
+                      <div
+                        key={index}
+                        className="grid grid-cols-2 gap-1.5 sm:grid-cols-[7rem_9rem_1fr_1fr_auto]"
+                      >
+                        <input
+                          value={payment.amount}
+                          inputMode="decimal"
+                          placeholder={t.paymentsAmount}
+                          aria-label={t.paymentsAmount}
+                          onChange={(event) =>
+                            setPayments((rows) =>
+                              rows.map((row, position) =>
+                                position === index ? { ...row, amount: event.target.value } : row,
+                              ),
+                            )
+                          }
+                          className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]"
+                        />
+                        <input
+                          type="date"
+                          value={payment.paidAt}
+                          aria-label={t.paymentsPaidAt}
+                          onChange={(event) =>
+                            setPayments((rows) =>
+                              rows.map((row, position) =>
+                                position === index ? { ...row, paidAt: event.target.value } : row,
+                              ),
+                            )
+                          }
+                          className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] outline-none focus:border-[var(--accent)]"
+                        />
+                        <input
+                          value={payment.payer}
+                          placeholder={t.paymentsPayer}
+                          aria-label={t.paymentsPayer}
+                          onChange={(event) =>
+                            setPayments((rows) =>
+                              rows.map((row, position) =>
+                                position === index ? { ...row, payer: event.target.value } : row,
+                              ),
+                            )
+                          }
+                          className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] outline-none focus:border-[var(--accent)]"
+                        />
+                        <input
+                          value={payment.method}
+                          placeholder={t.paymentsMethod}
+                          aria-label={t.paymentsMethod}
+                          onChange={(event) =>
+                            setPayments((rows) =>
+                              rows.map((row, position) =>
+                                position === index ? { ...row, method: event.target.value } : row,
+                              ),
+                            )
+                          }
+                          className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] outline-none focus:border-[var(--accent)]"
+                        />
+                        <button
+                          type="button"
+                          aria-label={t.paymentsRemove}
+                          onClick={() =>
+                            setPayments((rows) => rows.filter((_, position) => position !== index))
+                          }
+                          className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] text-[color:var(--ink-soft)] transition hover:border-rose-300 hover:text-rose-600"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPayments((rows) => [
+                        ...rows,
+                        { amount: "", paidAt: "", payer: "", method: "" },
+                      ])
+                    }
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--line)] bg-white px-2.5 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    {t.paymentsAdd}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void savePayments()}
+                    disabled={isSavingPayments}
+                    className="inline-flex h-8 items-center rounded-md border border-[var(--line)] bg-white px-2.5 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                  >
+                    {isSavingPayments ? t.paymentsSaving : t.paymentsSave}
+                  </button>
+                </div>
+              </section>
+            ) : null}
+
+            </>
+            </div>
+          ) : null}
+
+          {visitedTabs.has("owner") ? (
+            <div hidden={activeTab !== "owner"}>
+
+            <section className="grid gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[color:var(--ink-soft)]">{t.tabOwner}</p>
+                  <p className="truncate text-[13px] font-semibold text-[color:var(--ink)]">
+                    {ownerName ? t.ownerChip(ownerName) : t.noOwner}
+                  </p>
+                  <p className="text-[11px] text-[color:var(--ink-soft)]">
+                    {!ownerName
+                      ? t.ownerShareNotAssigned
+                      : ownerShareSyncedAt
+                        ? `${t.ownerShareLastSynced} ${formatDateTime(ownerShareSyncedAt, locale)}`
+                        : t.ownerShareUnsynced}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {!readOnly ? (
+                    <button
+                      type="button"
+                      onClick={syncOwnerShare}
+                      disabled={!selectedOwnerId || isSaving || isSyncingOwner || isDeleting}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-emerald-600 bg-emerald-600 px-2.5 text-[12px] font-semibold text-white transition hover:border-emerald-700 hover:bg-emerald-700 disabled:cursor-not-allowed disabled:border-[var(--line)] disabled:bg-[var(--surface-muted)] disabled:text-[color:var(--ink-soft)]"
+                      title={selectedOwnerId ? t.ownerShareHelp : t.ownerShareNotAssigned}
+                      aria-label={t.ownerShareSync}
+                    >
+                      <Share2 className={cn("h-3.5 w-3.5", isSyncingOwner && "motion-safe:animate-pulse")} aria-hidden />
+                      <span>
+                        {isSyncingOwner
+                          ? t.ownerShareSyncing
+                          : ownerShareSyncedAt
+                            ? t.ownerShareResync
+                            : t.ownerShareSync}
+                      </span>
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+              {ledger.hasOwner ? (
+                <div className="rounded-lg border border-[rgba(17,19,24,0.1)] bg-[var(--surface-muted)]/50 p-2 sm:p-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-[11px] leading-4 text-[color:var(--ink-soft)]">{t.ownerTabHint}</p>
+                    <span className="shrink-0 pr-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-[color:var(--ink-soft)]">
+                      {t.ledgerShareColumn}
+                    </span>
+                  </div>
+                  {renderStatement("owner")}
+                </div>
+              ) : null}
+            </section>
+            </div>
+          ) : null}
+
+          {visitedTabs.has("files") ? (
+            <div hidden={activeTab !== "files"}>
+
+            <OrderAttachments orderId={currentOrder.id} locale={locale} compact />
+            </div>
           ) : null}
 
           {error ? (
@@ -2226,179 +2550,42 @@ export function OrderDetailModal({
             </p>
           ) : null}
 
-          {/* Names what the red bar is about. Without it, "Conflict"
-              sends the operator back to the calendar to find a trip
-              the server had already identified. */}
-          {conflicts.length > 0 ? (
-            <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
-              <p className="font-semibold">{t.conflictHeading}</p>
-              <ul className="mt-1 space-y-0.5">
-                {conflicts.map((conflict) => (
-                  <li key={conflict.id}>
-                    {t.conflictRow(
-                      conflict.renterName,
-                      `${formatDateTime(conflict.pickupDatetime, locale)} → ${formatDateTime(
-                        conflict.returnDatetime,
-                        locale,
-                      )}`,
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {/* A long rental is not one payment, and a single totalPrice
-              cannot answer the only question anybody asks midway
-              through it: how much is still owed. */}
-          {/* Turo collects for its own trips, so a Turo trip shows the
-              schedule only once someone has written a row into it. */}
-          {!readOnly && paymentsLoaded && (currentOrder.source !== "turo" || payments.length > 0) ? (
-            <section className="mt-2.5 rounded-md border border-[var(--line)] bg-white/70 p-2 sm:p-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[12px] font-semibold text-[var(--ink)]">{t.payments}</h3>
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                    outstanding <= 0.005
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-100 text-amber-900",
-                  )}
-                >
-                  {outstanding <= 0.005
-                    ? t.paymentsSettled
-                    : `${t.paymentsRemaining} ${formatCurrency(outstanding, locale)}`}
-                  {" · "}
-                  {t.paymentsTotalPaid} {formatCurrency(paidTotal, locale)}
-                </span>
-              </div>
-
-              {payments.length > 0 ? (
-                <div className="mt-2 grid gap-1.5">
-                  {payments.map((payment, index) => (
-                    <div
-                      key={index}
-                      className="grid grid-cols-2 gap-1.5 sm:grid-cols-[7rem_9rem_1fr_1fr_auto]"
-                    >
-                      <input
-                        value={payment.amount}
-                        inputMode="decimal"
-                        placeholder={t.paymentsAmount}
-                        aria-label={t.paymentsAmount}
-                        onChange={(event) =>
-                          setPayments((rows) =>
-                            rows.map((row, position) =>
-                              position === index ? { ...row, amount: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] tabular-nums outline-none focus:border-[var(--accent)]"
-                      />
-                      <input
-                        type="date"
-                        value={payment.paidAt}
-                        aria-label={t.paymentsPaidAt}
-                        onChange={(event) =>
-                          setPayments((rows) =>
-                            rows.map((row, position) =>
-                              position === index ? { ...row, paidAt: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-                      />
-                      <input
-                        value={payment.payer}
-                        placeholder={t.paymentsPayer}
-                        aria-label={t.paymentsPayer}
-                        onChange={(event) =>
-                          setPayments((rows) =>
-                            rows.map((row, position) =>
-                              position === index ? { ...row, payer: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-                      />
-                      <input
-                        value={payment.method}
-                        placeholder={t.paymentsMethod}
-                        aria-label={t.paymentsMethod}
-                        onChange={(event) =>
-                          setPayments((rows) =>
-                            rows.map((row, position) =>
-                              position === index ? { ...row, method: event.target.value } : row,
-                            ),
-                          )
-                        }
-                        className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-                      />
-                      <button
-                        type="button"
-                        aria-label={t.paymentsRemove}
-                        onClick={() =>
-                          setPayments((rows) => rows.filter((_, position) => position !== index))
-                        }
-                        className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-[12px] text-[color:var(--ink-soft)] transition hover:border-rose-300 hover:text-rose-600"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPayments((rows) => [
-                      ...rows,
-                      { amount: "", paidAt: "", payer: "", method: "" },
-                    ])
-                  }
-                  className="inline-flex h-8 items-center rounded-md border border-[var(--line)] bg-white px-2.5 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                >
-                  {t.paymentsAdd}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void savePayments()}
-                  disabled={isSavingPayments}
-                  className="inline-flex h-8 items-center rounded-md border border-[var(--line)] bg-white px-2.5 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
-                >
-                  {isSavingPayments ? t.paymentsSaving : t.paymentsSave}
-                </button>
-              </div>
-            </section>
-          ) : null}
-
-          {/* Delete is guarded by its own confirm dialog, which is the
-              speed bump -- it no longer needs a second one borrowed
-              from a global edit mode that does not exist anymore. */}
-          {!readOnly ? (
-            <div className="mt-3 flex flex-wrap justify-start gap-2 border-t border-[var(--line)] pt-3">
-              <button
-                type="button"
-                onClick={() => void duplicateOrder()}
-                disabled={isDuplicating || isSaving}
-                title={t.duplicateHint}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-3.5 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isDuplicating ? t.duplicating : t.duplicate}
-              </button>
-              <button
-                type="button"
-                onClick={deleteOrder}
-                disabled={isDeleting || isSaving}
-                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-rose-200 bg-white px-3.5 text-[12px] font-semibold text-rose-600 transition hover:border-rose-400 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                {isDeleting ? t.deleting : t.delete}
-              </button>
-            </div>
-          ) : null}
         </div>
+
+        {/* Duplicate and delete are rare, and delete is the one action
+            here that cannot be taken back in a click, so both sit behind
+            "More" instead of a row of buttons at the end of every tab. */}
+        {!readOnly ? (
+          <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t border-[var(--line)] bg-[rgba(255,255,255,0.96)] px-3 py-2 backdrop-blur sm:px-4">
+            <details className="group/more relative">
+              <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-3 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--ink)] [&::-webkit-details-marker]:hidden">
+                <MoreHorizontal className="h-4 w-4" aria-hidden />
+                {t.more}
+              </summary>
+              <div className="absolute bottom-full right-0 mb-1 grid min-w-[12rem] gap-0.5 rounded-md border border-[var(--line)] bg-white p-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => void duplicateOrder()}
+                  disabled={isDuplicating || isSaving}
+                  title={t.duplicateHint}
+                  className="flex h-9 items-center gap-2 rounded px-2.5 text-left text-[12.5px] font-semibold text-[var(--ink)] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden />
+                  {isDuplicating ? t.duplicating : t.duplicate}
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteOrder}
+                  disabled={isDeleting || isSaving}
+                  className="flex h-9 items-center gap-2 rounded px-2.5 text-left text-[12.5px] font-semibold text-rose-600 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                  {isDeleting ? t.deleting : t.delete}
+                </button>
+              </div>
+            </details>
+          </div>
+        ) : null}
       </div>
     </div>
   );

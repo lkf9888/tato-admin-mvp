@@ -57,6 +57,7 @@ import {
 } from "@/lib/booking-policy";
 import { getWorkspaceBookingPolicy } from "@/lib/booking-policy-server";
 import { isRepeatOfflineOrder, recentOfflineOrdersWhere, serializeOfflineOrderCreate } from "@/lib/offline-order-dedupe";
+import { cancellationFields } from "@/lib/order-timeline";
 import { prisma } from "@/lib/prisma";
 import { isVehicleBookable, resolveVehicleDailyRate } from "@/lib/vehicle-pricing";
 import {
@@ -1635,7 +1636,7 @@ export async function saveOfflineOrderAction(formData: FormData) {
     ? {
         order: await prisma.order.update({
           where: { id: existingOrder.id },
-          data: payload,
+          data: { ...payload, ...cancellationFields(existingOrder, payload.status) },
         }),
         repeat: false,
       }
@@ -1705,7 +1706,7 @@ export async function updateOrderStatusAction(formData: FormData) {
 
   const order = await prisma.order.update({
     where: { id: existingOrder.id },
-    data: { status },
+    data: { status, ...cancellationFields(existingOrder, status) },
   });
 
   await reconcileVehicleConflicts(order.vehicleId);
@@ -1749,6 +1750,7 @@ export async function deleteOrderAction(formData: FormData) {
     data: {
       isArchived: true,
       status: OrderStatus.cancelled,
+      ...cancellationFields(existing, OrderStatus.cancelled),
     },
   });
   await syncOrderOwnerLedger(archivedOrder.id);

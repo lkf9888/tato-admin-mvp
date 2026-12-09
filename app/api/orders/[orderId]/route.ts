@@ -10,6 +10,7 @@ import { resolveOrderCleaningFees } from "@/lib/owner-commission";
 import { getOrderFeeLines } from "@/lib/ledger-policy";
 import { findConflictingOrders, logActivity, reconcileVehicleConflicts } from "@/lib/orders";
 import { blocksPlainCancel, PAID_DIRECT_BOOKING } from "@/lib/orders-cancel-guard";
+import { cancellationFields } from "@/lib/order-timeline";
 import { prisma } from "@/lib/prisma";
 import { roundCurrencyAmount } from "@/lib/utils";
 
@@ -183,6 +184,7 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
         totalPrice: roundCurrencyAmount(parsed.totalPrice),
         depositAmount: roundCurrencyAmount(parsed.depositAmount),
         status: parsed.status,
+        ...cancellationFields(existing, parsed.status),
         pickupLocation: parsed.pickupLocation ?? null,
         returnLocation: parsed.returnLocation ?? null,
         paymentMethod: parsed.paymentMethod ?? null,
@@ -302,6 +304,7 @@ export async function DELETE(_request: Request, { params }: { params: Params }) 
       data: {
         isArchived: true,
         status: OrderStatus.cancelled,
+        ...cancellationFields(existing, OrderStatus.cancelled),
       },
     });
 

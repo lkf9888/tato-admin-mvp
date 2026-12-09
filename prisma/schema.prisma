@@ -451,6 +451,21 @@ model Order {
   depositCollectedAt     DateTime?
   /// Where it goes back to: the renter's e-transfer address, or a note.
   depositRefundTo        String?
+  /// When the renter made the booking, by the channel's own clock. Null
+  /// for a Turo trip until the sync records it: `createdAt` is only when
+  /// TATO first saw the trip. An order made in TATO uses `createdAt`.
+  /// See lib/order-timeline.ts.
+  bookedAt               DateTime?
+  /// When the booking was confirmed (Turo's acceptance, a direct
+  /// booking's approval). Null = nobody recorded it.
+  confirmedAt            DateTime?
+  /// When the order became cancelled. Set where the status changes;
+  /// cleared if it is reinstated.
+  cancelledAt            DateTime?
+  /// What the trip was expected to earn just before it was cancelled
+  /// (getOrderNetEarning at that moment), so a cancelled trip can show
+  /// what was kept and what was lost. Null = not captured.
+  earningBeforeCancel    Float?
   createdAt              DateTime                @default(now())
   updatedAt              DateTime                @updatedAt
   workspace              Workspace?              @relation(fields: [workspaceId], references: [id], onDelete: SetNull)

@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.96.0 - 2026-12-08
+
+### The order panel is split into tabs, and an order shows when it was booked, confirmed and cancelled
+
+Ported from HostHub (b38a35a7, 0bc385fe, d41c1d89, a2832558); Kevin, 12-08: 「第二批开工」, then 「批准，按顺序提交推送」.
+
+- **Tabs.** Below the summary the order panel is now Order, Payment, Owner share and Files, with Duplicate and Delete under a More menu at the bottom. Layout only: every field still saves on its own as before. Payment shows the statement without the commission line or share ticks and badges an outstanding instalment balance; Owner share keeps the full statement. A tab stays mounted once opened, so a half-typed handover note survives a look at another tab.
+- **Turo stay card.** A Turo trip's times and renter come from Turo, so they show as a read-only card marked as coming from Turo; Edit anyway opens the same editors (Kevin chose to keep the button).
+- **Timeline.** `Order` gains `bookedAt`, `confirmedAt`, `cancelledAt` and `earningBeforeCancel` (nullable; no predeploy step). Every path that cancels or deletes an order here stamps the cancel time and the expected earning once (`cancellationFields` in `lib/order-timeline.ts`); restoring clears them. The Turo email/CSV import and the direct-booking cancel fill them in their own commits. Old orders are not backfilled: when a field is empty the panel reads the order's Turo booking or cancellation email, or the cancel in the activity log, and shows nothing rather than a guessed date (a Turo trip's creation time is never shown as its booking time).
+- **What a cancelled trip kept.** Shown only with a settlement behind it: a refund recorded on cancelling, instalments actually paid, or an amount that changed after the cancel. A cancelled Turo trip shows "not settled yet": its CSV "Total earnings" is still the planned payout (trip price × the owner plan), not the cancellation fee.
+
 ## v1.95.5 - 2026-12-08
 
 ### Photo grids load thumbnails and page past 240 files; calendar search remembers; offline orders stop doubling; a public account-deletion page

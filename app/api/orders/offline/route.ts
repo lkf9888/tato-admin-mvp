@@ -9,6 +9,7 @@ import { syncOrderStaffTasks } from "@/lib/staff-order-tasks";
 import { findConflictingOrders, logActivity, reconcileVehicleConflicts } from "@/lib/orders";
 import { blocksPlainCancel, PAID_DIRECT_BOOKING } from "@/lib/orders-cancel-guard";
 import { isRepeatOfflineOrder, recentOfflineOrdersWhere, serializeOfflineOrderCreate } from "@/lib/offline-order-dedupe";
+import { cancellationFields } from "@/lib/order-timeline";
 import { prisma } from "@/lib/prisma";
 import { roundCurrencyAmount } from "@/lib/utils";
 
@@ -316,6 +317,7 @@ export async function DELETE(request: Request) {
       data: {
         isArchived: true,
         status: OrderStatus.cancelled,
+        ...cancellationFields(existing, OrderStatus.cancelled),
       },
     });
 

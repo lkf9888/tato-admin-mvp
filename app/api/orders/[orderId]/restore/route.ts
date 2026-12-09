@@ -6,6 +6,7 @@ import { requireCurrentAdminContext } from "@/lib/auth";
 import { logActivity, reconcileVehicleConflicts } from "@/lib/orders";
 import { syncOrderOwnerLedger } from "@/lib/owner-ledger";
 import { syncOrderStaffTasks } from "@/lib/staff-order-tasks";
+import { cancellationFields } from "@/lib/order-timeline";
 import { prisma } from "@/lib/prisma";
 
 type Params = Promise<{ orderId: string }>;
@@ -43,7 +44,15 @@ export async function POST(request: Request, { params }: { params: Params }) {
 
   const existing = await prisma.order.findFirst({
     where: { id: orderId, workspaceId: workspace.id, isArchived: true },
-    select: { id: true, vehicleId: true, returnDatetime: true },
+    select: {
+      id: true,
+      vehicleId: true,
+      returnDatetime: true,
+      status: true,
+      cancelledAt: true,
+      totalPrice: true,
+      sourceMetadata: true,
+    },
   });
   if (!existing) {
     return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
@@ -56,7 +65,11 @@ export async function POST(request: Request, { params }: { params: Params }) {
 
   const restored = await prisma.order.update({
     where: { id: existing.id },
-    data: { isArchived: false, status: parsed.data.status ?? inferred },
+    data: {
+      isArchived: false,
+      status: parsed.data.status ?? inferred,
+      ...cancellationFields(existing, parsed.data.status ?? inferred),
+    },
   });
 
   await syncOrderOwnerLedger(restored.id);

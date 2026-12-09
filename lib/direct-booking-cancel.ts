@@ -4,6 +4,7 @@ import { OrderStatus } from "@prisma/client";
 
 import { sendBookingDecisionEmail } from "@/lib/direct-booking-email";
 import { logActivity, reconcileVehicleConflicts } from "@/lib/orders";
+import { cancellationFields } from "@/lib/order-timeline";
 import { prisma } from "@/lib/prisma";
 import { getStripeSecretKey } from "@/lib/stripe";
 import { readDirectBookingPayment, refundDirectBookingCharge } from "@/lib/stripe-refunds";
@@ -75,7 +76,17 @@ export async function cancelDirectBookingWithRefund(input: {
 
   await prisma.order.update({
     where: { id: order.id },
-    data: { status: OrderStatus.cancelled, ...(input.archive ? { isArchived: true } : {}) },
+    data: {
+      status: OrderStatus.cancelled,
+      // When it was cancelled and what it was expected to earn, for the
+      // order timeline (lib/order-timeline.ts).
+      ...cancellationFields(order, OrderStatus.cancelled),
+      // What went back to the renter, kept on the order: `totalPrice`
+      // stays what was charged, so without this a fully refunded trip
+      // would read as all kept. Read by lib/order-timeline.ts.
+      ...(stripeRefundId ? { sourceMetadata: withCancelRefund(order.sourceMetadata, refundAmount, stripeRefundId) } : {}),
+      ...(input.archive ? { isArchived: true } : {}),
+    },
   });
   await reconcileVehicleConflicts(order.vehicleId);
   await logActivity({
@@ -108,4 +119,18 @@ export async function cancelDirectBookingWithRefund(input: {
     stripeRefundId,
     emailed: email.ok,
   };
+}
+
+/** `cancelRefund` written into the order's metadata, other keys untouched. */
+function withCancelRefund(sourceMetadata: string | null, amount: number, stripeRefundId: string) {
+  let parsed: unknown = {};
+  try {
+    if (sourceMetadata) parsed = JSON.parse(sourceMetadata);
+  } catch {
+    parsed = null;
+  }
+  // Metadata that is not an object is left as it is: overwriting it would
+  // lose the payment details the refund and handover read.
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return sourceMetadata;
+  return JSON.stringify({ ...parsed, cancelRefund: { amount, stripeRefundId, at: new Date().toISOString() } });
 }

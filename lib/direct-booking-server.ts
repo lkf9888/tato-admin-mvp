@@ -431,6 +431,9 @@ export async function persistDirectBookingFromCheckoutSession(session: Stripe.Ch
         depositAmount && !Number.isNaN(depositAmount) ? depositAmount : null,
       ),
       status: "booked",
+      // Paid now, so confirmed now: a direct booking has no separate
+      // approval step (lib/order-timeline.ts).
+      confirmedAt: new Date(),
       // Written onto the order so the handover has an address, not a
       // nickname the operator has to look up.
       pickupLocation: metadata.pickupLocation || null,

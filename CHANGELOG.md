@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.96.1 - 2026-12-08
+
+### A direct booking's timeline shows when it was confirmed, when it was cancelled and what was refunded
+
+The order timeline (v1.96.0) now has dates for direct bookings too. A paid booking is created with `confirmedAt` set to the moment of payment: a direct booking has no separate approval step. Cancelling one, whether the operator does it or approves the renter's request, stamps `cancelledAt` and `earningBeforeCancel` through `cancellationFields`. When a Stripe refund went back, the order's metadata keeps `cancelRefund` (amount, refund id, time), so the timeline can subtract it from what was kept. `totalPrice` stays what was charged, because revenue and owner shares read it. Change requests (`booking-requests`) only reschedule or cancel an existing order, so they write no confirmation.
+
 ## v1.96.0 - 2026-12-08
 
 ### The order panel is split into tabs, and an order shows when it was booked, confirmed and cancelled

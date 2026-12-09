@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.96.2 - 2026-12-08
+
+### Turo requests are pinned at the top of the inbox, AI drafts learn from the host's own past answers, and Turo mail fills the order timeline
+
+Ported from HostHub (T8 ④⑤); Kevin, 12-08: 「第二批开工」, then 「批准，按顺序提交推送」.
+
+- **Pinned requests.** A Turo booking request ("X wants to book your …") or trip-change request sits above the inbox until Turo answers it, with a countdown to the deadline Turo states in the mail ("You have until … to respond", read per request, never assumed; three days when a mail gives none), the trip dates (old ones struck through on a change), the earnings and the guest's note, a link to approve or decline on Turo, and a Handled button. It comes down when Turo's follow-up mail arrives (booked, declined, expired, withdrawn, trip changed or cancelled) or when the operator presses Handled, and says so: replying to the guest does not clear it, because TATO cannot see what is done on Turo. Copies of one request (two inboxes) are one card and are handled together. Requests count in the inbox badge, deduplicated against the guest's thread. The list refreshes on return to the tab and every minute; a failed refresh keeps what is shown. Nothing writes to Turo.
+- **Drafts learn manner from past answers.** A fresh draft now looks up up to three of the host's past answers on the same topic (20 topics, English and Chinese), this car first, and shows them as examples of manner only: the prompt says facts come only from the trip data, and numbers, codes, addresses, emails and links in examples are hidden. Any answer about getting into the car (codes, keys, locks, doors) is never used, since a password can be a plain word. Rewrites and translations do not use examples. Host replies exist only where the Turo reader recorded conversations; `scripts/draft-eval.ts` (read-only) reports how many there are and how retrieval compares, and `--draft` has Kimi write each reply with and without examples.
+- **Order timeline from Turo.** The first "is booked" mail sets `bookedAt` and `confirmedAt`; a cancellation mail sets `cancelledAt`, and backfills or corrects an earlier stamp. A page read never supplies a time. The CSV records a known trip turning cancelled (expected earning, no invented time) and no longer lets an older export clear that record.
+- **Fixed:** a guest withdrawing a *change request* no longer marks the whole trip cancelled.
+
 ## v1.96.1 - 2026-12-08
 
 ### A direct booking's timeline shows when it was confirmed, when it was cancelled and what was refunded

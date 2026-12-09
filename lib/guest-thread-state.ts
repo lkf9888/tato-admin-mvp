@@ -167,7 +167,7 @@ export async function loadGuestThreads(
   );
 
   const nextCursor = emails.length === take ? (emails[emails.length - 1]?.id ?? null) : null;
-  return { threads, scraped, reservationIds, answeredKeys, nextCursor };
+  return { threads, scraped, reservationIds, reservationByOrderId, answeredKeys, nextCursor };
 }
 
 /** Conversations with a guest message nobody has answered or handled. */
@@ -182,6 +182,23 @@ export async function countThreadsNeedingReply(workspaceId: string) {
  * Answered and handled ones never count.
  */
 export async function countUnreadThreads(workspaceId: string) {
-  const { threads, answeredKeys } = await loadGuestThreads(workspaceId);
-  return threads.filter((thread) => thread.unreadCount > 0 && !answeredKeys.has(thread.key)).length;
+  return (await inboxThreadsForBadge(workspaceId)).unreadKeys.size;
+}
+
+/** The keys behind `countUnreadThreads`, and every conversation on the
+ *  first page with its reservation, so the badge can add Turo requests
+ *  without counting a conversation twice. */
+export async function inboxThreadsForBadge(workspaceId: string) {
+  const { threads, answeredKeys, reservationByOrderId } = await loadGuestThreads(workspaceId);
+  return {
+    unreadKeys: new Set(
+      threads.filter((thread) => thread.unreadCount > 0 && !answeredKeys.has(thread.key)).map((thread) => thread.key),
+    ),
+    threads: threads.map((thread) => ({
+      key: thread.key,
+      guestName: thread.guestName,
+      vehicleId: thread.vehicleId,
+      reservationId: thread.orderId ? (reservationByOrderId.get(thread.orderId) ?? null) : null,
+    })),
+  };
 }

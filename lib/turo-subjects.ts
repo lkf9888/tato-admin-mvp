@@ -53,7 +53,7 @@ function normalize(subject: string) {
  * label's punctuation and wording cannot fork the same account into
  * two.
  */
-function splitCoHostPrefix(subject: string) {
+export function splitCoHostPrefix(subject: string) {
   const match = subject.match(/^\(([^)]*)\)\s*[-–—]\s*/);
   if (!match) return { account: null as string | null, rest: subject };
 

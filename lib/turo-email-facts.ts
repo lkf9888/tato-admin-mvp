@@ -65,7 +65,7 @@ function pair(text: string, label: string, token: string) {
 /** "Wednesday, October 21, 2026, 11:48 a.m." as an instant, on the
  *  fleet's clock, which is the one Turo writes these in. */
 function parseRespondBy(value: string) {
-  const match = value.match(/([A-Z][a-z]+)\s+(\d{1,2}),\s*(\d{4}),?\s+(\d{1,2}):(\d{2})\s*([ap])/);
+  const match = value.match(/([A-Z][a-z]+)\s+(\d{1,2}),\s*(\d{4}),?\s+(\d{1,2}):(\d{2})\s*([ap])/i);
   if (!match) return undefined;
   const months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
   const month = months.indexOf(match[1].toLowerCase());
@@ -125,7 +125,7 @@ export function readTuroEmailFacts(body: string): TuroEmailFacts {
     // The note follows the last change, after its own sentence.
     let last = changes[1].split(/\s+[–—-]\s+/).at(-1)?.replace(/^[–—-]\s*/, "") ?? "";
     const known =
-      /^(?:New trip (?:start|end) on .+?\d{1,2}:\d{2}\s*[ap]\.?m\.?|Your earnings (?:won(?:’|')t change|will (?:increase|decrease)[^.]*)\.?|Pickup and return at .+?\b[A-Z]\d[A-Z] ?\d[A-Z]\d)\s*/i;
+      /^(?:New trip (?:start|end) on .+?\d{1,2}:\d{2}\s*[ap]\.?m\.?|Your earnings (?:won(?:’|')t change|will (?:increase|decrease)(?:[^.]|\.\d)*)\.?|Pickup and return at .+?\b[A-Z]\d[A-Z] ?\d[A-Z]\d)\s*/i;
     for (let match = last.match(known); match; match = last.match(known)) last = last.slice(match[0].length);
     if (last && !/^(?:Return to|Pickup at|Delivery)/i.test(last)) facts.guestNote = last.slice(0, 500);
   }

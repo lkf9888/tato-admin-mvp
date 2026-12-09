@@ -4,6 +4,7 @@ import { OrderStatus, VehicleStatus } from "@prisma/client";
 
 import { reconcileVehicleConflicts } from "@/lib/orders";
 import { syncOrderOwnerLedger } from "@/lib/owner-ledger";
+import { cancellationFields } from "@/lib/order-timeline";
 import { prisma } from "@/lib/prisma";
 import { parseTuroOrderEmail, type TuroOrderFacts } from "@/lib/turo-email-order";
 import { matchVehiclesForEmail, placeBooking } from "@/lib/turo-message-match";
@@ -116,7 +117,7 @@ export type ApplyOutcome = {
 
 /** Fold one reservation's mail, oldest first, so later state wins. */
 /** One observation of a reservation, from mail or from the trip page. */
-type FactsEvent = { at: Date; facts: TuroOrderFacts };
+type FactsEvent = { at: Date; facts: TuroOrderFacts; fromMail?: boolean };
 
 /**
  * Fold observations into one set of facts per reservation, oldest first.
@@ -134,8 +135,19 @@ function foldFacts(events: FactsEvent[]): Map<string, TuroOrderFacts> {
   const ordered = [...events].sort((a, b) => a.at.getTime() - b.at.getTime());
   const byReservation = new Map<string, TuroOrderFacts>();
 
-  for (const { facts } of ordered) {
-    const existing = byReservation.get(facts.reservationId);
+  for (const { at, facts: observed, fromMail } of ordered) {
+    // Timeline: the first booked mail is when Turo confirmed the trip;
+    // a cancellation mail is when it was cancelled. A later booked mail
+    // (a rebooking after a cancellation) clears the cancellation time.
+    const facts: TuroOrderFacts = { ...observed };
+    const prior = byReservation.get(observed.reservationId);
+    if (fromMail && observed.intent === "created") {
+      facts.bookedAt = prior?.bookedAt ?? at;
+      facts.cancelledAt = null;
+    } else if (fromMail && observed.intent === "cancelled") {
+      facts.cancelledAt = prior?.cancelledAt ?? at;
+    }
+    const existing = prior;
     if (!existing) {
       byReservation.set(facts.reservationId, facts);
       continue;
@@ -153,6 +165,7 @@ function foldFacts(events: FactsEvent[]): Map<string, TuroOrderFacts> {
       }
     }
     merged.intent = facts.intent;
+    if (facts.cancelledAt === null) merged.cancelledAt = null;
     byReservation.set(facts.reservationId, merged);
   }
 
@@ -163,7 +176,7 @@ function mailEvents(emails: { subject: string; bodyText: string; receivedAt: Dat
   const events: FactsEvent[] = [];
   for (const email of emails) {
     const facts = parseTuroOrderEmail(email);
-    if (facts) events.push({ at: email.receivedAt, facts });
+    if (facts) events.push({ at: email.receivedAt, facts, fromMail: true });
   }
   return events;
 }
@@ -185,6 +198,9 @@ function readSnapshotFacts(snapshot: StoredSnapshot): TuroOrderFacts | null {
       reservationId: snapshot.reservationId,
       tripStart: typeof raw.tripStart === "string" ? new Date(raw.tripStart) : null,
       tripEnd: typeof raw.tripEnd === "string" ? new Date(raw.tripEnd) : null,
+      // Timeline times come from mail, never from a page read.
+      bookedAt: undefined,
+      cancelledAt: undefined,
     };
   } catch {
     return null;
@@ -374,6 +390,12 @@ export async function applyTuroOrderFacts(input: {
         returnLocation: true,
         pickupDatetime: true,
         returnDatetime: true,
+        totalPrice: true,
+        sourceMetadata: true,
+        bookedAt: true,
+        confirmedAt: true,
+        cancelledAt: true,
+        earningBeforeCancel: true,
       },
     }),
     prisma.vehicle.findMany({
@@ -589,6 +611,10 @@ export async function applyTuroOrderFacts(input: {
             // which has both columns -- replaces either when it lands.
             returnLocation: facts.location,
             status: statusFor(facts),
+            // Turo's booked mail is both the booking and its confirmation.
+            bookedAt: facts.bookedAt ?? null,
+            confirmedAt: facts.bookedAt ?? null,
+            cancelledAt: statusFor(facts) === OrderStatus.cancelled ? (facts.cancelledAt ?? null) : null,
             source: "turo",
             createdBy: input.actor ?? "turo-email",
             // Deliberately no totalPrice and no sourceMetadata. The
@@ -626,7 +652,26 @@ export async function applyTuroOrderFacts(input: {
       pickupLocation?: string;
       returnLocation?: string;
       status?: OrderStatus;
+      bookedAt?: Date;
+      confirmedAt?: Date;
+      cancelledAt?: Date | null;
+      earningBeforeCancel?: number | null;
     } = {};
+
+    // Timeline: fill a blank, never overwrite (a person or the CSV may
+    // have set it first).
+    if (facts.bookedAt && !order.bookedAt) data.bookedAt = facts.bookedAt;
+    if (facts.bookedAt && !order.confirmedAt) data.confirmedAt = facts.bookedAt;
+    // A trip already cancelled (by the CSV, say) still takes the mail's
+    // time: filled when blank, or moved earlier, since a stamp written
+    // at import can only be late.
+    if (
+      order.status === OrderStatus.cancelled &&
+      facts.cancelledAt &&
+      (!order.cancelledAt || facts.cancelledAt.getTime() < order.cancelledAt.getTime())
+    ) {
+      data.cancelledAt = facts.cancelledAt;
+    }
 
     // A phone number is additive and safe on any status: the CSV does
     // not carry one, so this only ever fills a blank.
@@ -652,7 +697,20 @@ export async function applyTuroOrderFacts(input: {
         data.returnDatetime = facts.tripEnd;
       }
       const nextStatus = statusFor(facts, order.status);
-      if (nextStatus !== order.status) data.status = nextStatus;
+      if (nextStatus !== order.status) {
+        data.status = nextStatus;
+        Object.assign(data, cancellationFields(order, nextStatus));
+        // Turo's mail time, or nothing: a page read only says the trip is
+        // cancelled now, not when it was, and the sync's clock is not
+        // the cancellation time.
+        if (nextStatus === OrderStatus.cancelled) {
+          data.cancelledAt = facts.cancelledAt ?? order.cancelledAt ?? null;
+          // Recorded once: a stale CSV that briefly set the trip live
+          // again must not replace what it stood to earn with its own
+          // older figure.
+          if (order.earningBeforeCancel !== null) delete data.earningBeforeCancel;
+        }
+      }
     }
 
     if (Object.keys(data).length === 0) {

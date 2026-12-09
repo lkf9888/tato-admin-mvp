@@ -2,6 +2,7 @@ import { OrderSource, OrderStatus, type Vehicle } from "@prisma/client";
 import { parse } from "date-fns";
 
 import { syncOrderOwnerLedger } from "@/lib/owner-ledger";
+import { cancellationFields } from "@/lib/order-timeline";
 import { prisma } from "@/lib/prisma";
 import {
   foldLatinLookalikes,
@@ -304,6 +305,21 @@ async function findExistingImportedOrder(input: {
       externalOrderId: input.externalOrderId,
     },
   });
+}
+
+/**
+ * What a CSV row marking a known trip cancelled records. The export
+ * carries no cancellation time, so none is invented (mail fills it in);
+ * and an earning already recorded stays, since an older export may have
+ * briefly put the trip back on with an older figure.
+ */
+function csvCancellation(existing: Parameters<typeof cancellationFields>[0] & { earningBeforeCancel: number | null }) {
+  const fields = cancellationFields(existing, OrderStatus.cancelled);
+  if (!("cancelledAt" in fields)) return fields;
+  return {
+    cancelledAt: existing.cancelledAt ?? null,
+    earningBeforeCancel: existing.earningBeforeCancel ?? fields.earningBeforeCancel,
+  };
 }
 
 function parseCsvOrderStatus(value?: string) {
@@ -1252,6 +1268,14 @@ export async function importTuroOrders(input: {
         isArchived:
           status === OrderStatus.cancelled &&
           Boolean(existing?.isArchived && deletedByPerson.has(existing.id)),
+        // Timeline: a known trip turning cancelled records when and what
+        // it was expected to earn. Only that direction: Turo does not
+        // un-cancel a trip, so a live row on a cancelled one is an older
+        // export, and letting it clear the record would lose the
+        // earning it stood to make. A trip first seen already cancelled
+        // has no cancel time to give (the export carries none), so it is
+        // left blank rather than stamped with the import's clock.
+        ...(existing && status === OrderStatus.cancelled ? csvCancellation(existing) : {}),
       };
 
       // This reservation now has a real car, named by its plate, so it

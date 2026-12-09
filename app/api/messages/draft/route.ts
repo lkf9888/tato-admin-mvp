@@ -80,6 +80,7 @@ export async function POST(request: Request) {
     guestName: parsed.data.guestName,
     vehicleId: parsed.data.vehicleId ?? null,
     emailId: parsed.data.emailId ?? null,
+    withExamples: true,
   });
   if (!reply) {
     return NextResponse.json({ error: "THREAD_NOT_FOUND" }, { status: 404 });
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
   const result = await kimiChat({
     messages: [
       { role: "system", content: reply.memory ? `${SYSTEM_PROMPT}\n\n${codes.mask(reply.memory)}` : SYSTEM_PROMPT },
-      { role: "user", content: `${replyContextText(reply)}${steer}` },
+      { role: "user", content: `${replyContextText(reply, { examples: true })}${steer}` },
     ],
     maxTokens: 3000,
     // A reply read off facts already in the prompt: nothing to deliberate.
@@ -104,5 +105,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "DRAFT_FAILED", reason: result.reason }, { status: 502 });
   }
 
-  return NextResponse.json({ draft: codes.restore(result.content), libraryUsed: reply.libraryUsed });
+  return NextResponse.json({
+    draft: codes.restore(result.content),
+    libraryUsed: reply.libraryUsed,
+    examplesUsed: reply.examplesUsed,
+  });
 }

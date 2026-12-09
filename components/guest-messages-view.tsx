@@ -28,9 +28,11 @@ import {
   type MessageTemplateRow,
   type MessageTemplateVehicleOption,
 } from "@/components/message-template-panel";
+import { TuroRequestsPinned } from "@/components/turo-requests-pinned";
 import { InlineSpinner, TypingDots } from "@/components/turo-task-progress";
 import { getMessages, type Locale } from "@/lib/i18n";
 import { mergeGuestConversation } from "@/lib/guest-conversation";
+import { requestThreadKey, type PendingTuroRequest } from "@/lib/turo-pending-requests";
 import { tripStageAt, type KnowledgeEntry } from "@/lib/message-knowledge";
 import { renderTemplate } from "@/lib/message-placeholders";
 import { SEARCH_FIELD_PROPS } from "@/lib/search-field-props";
@@ -368,6 +370,7 @@ export function GuestMessagesView({
   locale,
   canDraft,
   firstPage,
+  pendingRequests = [],
   messageTemplates,
   templateVehicleOptions,
   library,
@@ -377,6 +380,8 @@ export function GuestMessagesView({
   canDraft: boolean;
   /** The newest conversations; older pages load on request. */
   firstPage: Page;
+  /** Turo requests to book or change a trip, pinned above the list. */
+  pendingRequests?: PendingTuroRequest[];
   /** For the scheduled-message rules, which pick a template by name. */
   messageTemplates: MessageTemplateRow[];
   templateVehicleOptions: MessageTemplateVehicleOption[];
@@ -521,6 +526,22 @@ export function GuestMessagesView({
   const normalizedSearch = search.trim().toLowerCase();
   const openThreadCount = useMemo(() => threads.filter((thread) => thread.openCount > 0).length, [threads]);
   const ordersById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
+  // The conversation a pinned Turo request belongs to: the same rule
+  // the nav badge counts with (lib/turo-pending-requests).
+  const requestThreads = useMemo(
+    () =>
+      threads.map((thread) => ({
+        key: thread.key,
+        guestName: thread.guestName,
+        vehicleId: thread.vehicleId,
+        reservationId: (thread.orderId ? ordersById.get(thread.orderId)?.externalOrderId : null) ?? null,
+      })),
+    [threads, ordersById],
+  );
+  const requestThreadKeyFor = useCallback(
+    (request: PendingTuroRequest) => requestThreadKey(request, requestThreads),
+    [requestThreads],
+  );
   // Conversations whose car changes hands today: the ones most likely to
   // need an answer within the hour.
   const handoverToday = useMemo(() => {
@@ -1091,6 +1112,16 @@ export function GuestMessagesView({
               ) : null}
             </div>
           </div>
+
+          {filter !== "scheduled" && !normalizedSearch ? (
+            <TuroRequestsPinned
+              locale={locale}
+              requests={pendingRequests}
+              threadKeyFor={requestThreadKeyFor}
+              onOpenThread={selectThread}
+              onHandled={() => router.refresh()}
+            />
+          ) : null}
 
           {filter === "scheduled" ? (
             <ScheduledQueue

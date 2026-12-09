@@ -6,6 +6,7 @@ import { getI18n } from "@/lib/i18n-server";
 import { isKimiConfigured } from "@/lib/kimi";
 import { loadKnowledge } from "@/lib/message-knowledge-server";
 import { prisma } from "@/lib/prisma";
+import { loadPendingTuroRequests } from "@/lib/turo-pending-requests-server";
 
 /**
  * Guest messages.
@@ -44,7 +45,11 @@ export default async function GuestMessagesPage() {
   // The newest page of conversations. Older ones load as the operator
   // scrolls (/api/messages/threads): ten years of history no longer
   // fits in one page load.
-  const firstPage = await loadGuestMessagesPage(workspace.id);
+  const [firstPage, pendingRequests] = await Promise.all([
+    loadGuestMessagesPage(workspace.id),
+    // Requests to book or change a trip, pinned above everything.
+    loadPendingTuroRequests(workspace.id),
+  ]);
 
   return (
     <div className="space-y-2">
@@ -81,6 +86,7 @@ export default async function GuestMessagesPage() {
             .join(" "),
         }))}
         firstPage={firstPage}
+        pendingRequests={pendingRequests}
       />
     </div>
   );

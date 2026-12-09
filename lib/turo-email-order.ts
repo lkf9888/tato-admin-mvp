@@ -56,6 +56,12 @@ export type TuroOrderFacts = {
    *  field in the feed that crosses the account boundary a CSV export
    *  cannot. */
   coHostAccount: string | null;
+  /** When the booked mail arrived: Turo's confirmation of the booking.
+   *  Set by the fold from mail only (a page read's time says nothing
+   *  about when the trip was booked). */
+  bookedAt?: Date | null;
+  /** When the cancellation mail arrived, likewise from mail only. */
+  cancelledAt?: Date | null;
 };
 
 function normalize(text: string) {
@@ -141,6 +147,10 @@ function splitCoHost(subject: string) {
 function detectIntent(subject: string): TuroEmailIntent | null {
   const s = normalize(subject).toLowerCase();
   if (/is booked/.test(s)) return "created";
+  // A guest withdrawing a *change request* leaves the trip as booked.
+  // Any wording ("change request was canceled", "request for a trip
+  // change was canceled"): a request cancelled is not the trip.
+  if (/\brequest/.test(s) && /\bchange|modif|extend|extension/.test(s) && /cancell?ed|withdr/.test(s)) return null;
   if (/cancell?ed/.test(s)) return "cancelled";
   if (/has changed their trip|confirmed .*change request/.test(s)) return "changed";
   if (/has returned your/.test(s)) return "ended";

@@ -27,3 +27,4 @@ export * from "./share";
 export * from "./shell";
 export * from "./staff-payouts";
 export * from "./turo-updates";
+export * from "./vehicle-margin";

@@ -2989,3 +2989,55 @@ model InvoiceItem {
 
   @@index([invoiceId, sortOrder])
 }
+
+/// A bill the operator pays for a car on a schedule -- a loan or lease
+/// instalment, insurance, a parking stall, plates. Not an owner charge:
+/// these come off the operator's own margin (/vehicle-roi/margin), spread
+/// over the months they pay for (a yearly premium is a twelfth a month),
+/// and a reminder goes out before each one is due.
+///
+/// No relation to Workspace or Vehicle on purpose: those models belong to
+/// everyone, and a car is archived rather than deleted. Every query scopes
+/// by workspaceId; a null vehicleId is a fleet-wide bill.
+model VehiclePayable {
+  id               String                  @id @default(cuid())
+  workspaceId      String
+  vehicleId        String?
+  name             String
+  amount           Float
+  /// MONTHLY | QUARTERLY | YEARLY | ONCE
+  interval         String
+  /// First due date, `YYYY-MM-DD` on the fleet's clock. Later ones keep
+  /// its day of the month (the month's last day when it is shorter).
+  firstDueOn       String
+  remindDaysBefore Int                     @default(7)
+  note             String?
+  /// Set when the bill ends (loan paid off, car sold). Occurrences due
+  /// after it are neither counted nor reminded.
+  stoppedAt        DateTime?
+  createdBy        String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  payments         VehiclePayablePayment[]
+
+  @@index([workspaceId])
+  @@index([vehicleId])
+}
+
+/// One occurrence of a VehiclePayable, written when it is reminded or
+/// marked paid. `dueOn` is the occurrence key: unique per payable, so a
+/// second reminder run or a double click cannot write it twice.
+model VehiclePayablePayment {
+  id          String         @id @default(cuid())
+  payableId   String
+  dueOn       String
+  paidAt      DateTime?
+  /// What was actually paid, when it differed from the bill's amount.
+  amount      Float?
+  remindedAt  DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  payable     VehiclePayable @relation(fields: [payableId], references: [id], onDelete: Cascade)
+
+  @@unique([payableId, dueOn])
+}

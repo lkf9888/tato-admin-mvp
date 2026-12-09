@@ -45,6 +45,11 @@ test("a cancelled trip shows what it kept and what it lost, once settled", () =>
     { paidTotal: 300 },
   );
   assert.equal(partly.kept, 200);
+  // Paid instalments alone are not a settlement: the refund may be pending.
+  assert.equal(
+    buildOrderTimeline({ ...base, source: "offline", status: "cancelled", totalPrice: 900, earningBeforeCancel: 900 }, { paidTotal: 300 }).kept,
+    null,
+  );
   // A live trip says nothing about cancelling.
   assert.equal(buildOrderTimeline({ ...base, cancelledAt: new Date() }).cancelledAt, null);
 });

@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.97.0 - 2026-12-08
+
+### What each car leaves you each month, and reminders for the bills you pay for it
+
+Ported from HostHub be392727; Kevin, 12-08: page under Vehicle returns, bills spread by month, then 「批准，按顺序提交推送」.
+
+- **Monthly margin** (`/vehicle-roi/margin`, a fourth tab under Vehicle returns, 6 or 12 months). Per car and month: trip revenue as the statements show it (`correctedNetEarning`), less the owner's share, less your own bills for the car. The owner's share is read from the owner ledger; a trip not yet synced to its owner is previewed with `planOrderOwnerShare` and the page says how many were estimated. A cancelled direct or offline booking counts only what it kept, with a settlement behind it (the order timeline's rule); a cancelled Turo trip counts nothing. Bills not tied to a car are a "whole fleet" row. One place does the arithmetic: `lib/vehicle-margin.ts`, with tests.
+- **Bills** (new `VehiclePayable` and `VehiclePayablePayment` tables, additive). Loan or lease payments, insurance, parking: monthly, quarterly, yearly or once. A yearly bill counts a twelfth a month from the month it is due, a quarterly one a third, a one-off in its month; a payment recorded with its own amount replaces the planned one. Add, mark paid, stop, delete, for members who see the whole fleet; members limited to some cars see only their cars' margin. A bill entered with a first due date in the past counts in past months, but only occurrences from 30 days before it was entered are shown as owed.
+- **Reminders.** A daily GitHub Actions run (`vehicle-payable-reminders.yml`) calls `/api/vehicles/payables/reminders`, which sends each occurrence due within its lead time once, through the alerts notification category (browser push and the PushPlus WeChat group). The message names no bill, amount or car, since that category reaches members who cannot open the margin page. An occurrence is marked reminded only once a browser accepted it or the WeChat message is in its queue; otherwise the next run tries again.
+- **Order timeline.** Instalments already paid on a cancelled order no longer count as a settlement on their own (a refund may be pending); they stay the base the kept amount is worked from.
+- `occurrenceOn` moved to `lib/recurring-dates.ts` so a browser component can use it; owner recurring charges are unchanged.
+
 ## v1.96.2 - 2026-12-08
 
 ### Turo requests are pinned at the top of the inbox, AI drafts learn from the host's own past answers, and Turo mail fills the order timeline

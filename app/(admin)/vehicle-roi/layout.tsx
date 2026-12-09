@@ -21,7 +21,12 @@ export default async function VehicleRoiLayout({ children }: { children: React.R
       <h1 className="sr-only">{copy.title}</h1>
       <VehicleRoiTabs
         label={copy.title}
-        labels={{ fleet: copy.tabFleet, estimate: copy.tabEstimate, ranking: copy.tabRanking }}
+        labels={{
+          fleet: copy.tabFleet,
+          estimate: copy.tabEstimate,
+          ranking: copy.tabRanking,
+          margin: messages.vehicleMargin.tab,
+        }}
       />
       {children}
     </div>

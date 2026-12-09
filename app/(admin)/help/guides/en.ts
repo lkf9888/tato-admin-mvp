@@ -391,7 +391,7 @@ export const guides: Guide[] = [
         heading: "Fleet",
         shot: "roi-fleet",
         steps: [
-          "Three tabs at the top: the fleet, the rent estimate and which car to buy.",
+          "Four tabs at the top: the fleet, the rent estimate, which car to buy and the monthly margin.",
           "Search by plate, make, model, year or owner.",
           "Click a column header, such as 12 mo, to sort by it.",
           "Enter the purchase price under Add price to get the annual return.",
@@ -415,6 +415,23 @@ export const guides: Guide[] = [
           "Choose what to rank by: total ROI, cash yield, annual net cash and more.",
           "Enter the lowest and highest price in your budget.",
           "Cost assumptions holds insurance, depreciation and the rest; the ranking follows your changes.",
+        ],
+      },
+      {
+        heading: "Monthly margin",
+        shot: "roi-margin",
+        steps: [
+          "Open Monthly margin: each car's trip revenue per month, less the owner's share, less your own bills for the car.",
+          "Switch between the last 6 and 12 months.",
+          "Click a car's row to see revenue, owner's share and bills separately.",
+        ],
+      },
+      {
+        heading: "Bills you pay",
+        shot: "roi-margin-bills",
+        steps: [
+          "Add a bill for loan payments, insurance or parking you pay yourself: a yearly bill counts a twelfth a month, a quarterly one a third, a one-off in its month.",
+          "Mark paid once a bill is paid. A reminder is sent before each one is due, as many days ahead as you set.",
         ],
       },
     ],

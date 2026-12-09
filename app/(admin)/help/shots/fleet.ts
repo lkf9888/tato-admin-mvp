@@ -138,6 +138,25 @@ export const fleetShots: Shot[] = [
     ],
   },
   {
+    id: "roi-margin",
+    path: "/vehicle-roi/margin",
+    setup: [{ click: { css: "main tbody tr", nth: 0 } }, { wait: 400 }],
+    marks: [
+      { step: 1, target: { role: "link", name: { zh: "每月毛利", en: "Monthly margin" }, exact: true } },
+      { step: 2, target: { role: "link", name: { zh: "12 个月", en: "12 months" }, exact: true } },
+      { step: 3, target: { css: "main tbody tr", nth: 0 } },
+    ],
+  },
+  {
+    id: "roi-margin-bills",
+    path: "/vehicle-roi/margin",
+    setup: [{ scrollTo: { role: "heading", name: { zh: "你付的账单", en: "Bills you pay" } } }, { wait: 300 }],
+    marks: [
+      { step: 1, target: { role: "button", name: { zh: "添加账单", en: "Add a bill" } } },
+      { step: 2, target: { role: "button", name: { zh: "标记已付", en: "Mark paid" }, nth: 0 } },
+    ],
+  },
+  {
     id: "owners-list",
     path: "/owners",
     marks: [

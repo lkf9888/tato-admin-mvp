@@ -1,0 +1,24 @@
+name: Vehicle payable reminders
+
+# Bills the operator pays for a car (loan, insurance, parking), entered on
+# /vehicle-roi/margin: a reminder before each is due, once per occurrence.
+on:
+  schedule:
+    - cron: "35 16 * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send due bill reminders
+        run: |
+          code=$(curl -sS -o /tmp/out.json -w "%{http_code}" \
+            -X POST https://tatocar.co/api/vehicles/payables/reminders \
+            -H "x-tato-sync-secret: ${{ secrets.GMAIL_SYNC_SECRET }}")
+          cat /tmp/out.json
+          echo ""
+          if [ "$code" != "200" ]; then
+            echo "::error::Vehicle payable reminders returned HTTP $code"
+            exit 1
+          fi

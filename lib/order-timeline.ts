@@ -92,10 +92,12 @@ function keptAfterCancel(order: TimelineOrder, paidTotal: number | null | undefi
   // earnings" is still the planned payout (Trip price x the owner plan),
   // not the cancellation fee -- what Turo kept is only in its payouts.
   if (order.source === OrderSource.turo) return null;
+  // Instalments paid say what came in before the cancel, not what is kept
+  // after it: a refund may still be pending. They are the base, not proof.
   const settled =
     hasCancelRefund(order.sourceMetadata) ||
-    paidTotal != null ||
-    (order.earningBeforeCancel != null && Math.abs(earned - order.earningBeforeCancel) >= 0.005);
+    (order.earningBeforeCancel != null &&
+      Math.abs((getOrderNetEarning(order.sourceMetadata, order.totalPrice) ?? 0) - order.earningBeforeCancel) >= 0.005);
   if (!settled) return null;
   return Math.max(0, Math.round((earned - refund) * 100) / 100);
 }

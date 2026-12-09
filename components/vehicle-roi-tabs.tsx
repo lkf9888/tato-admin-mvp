@@ -19,13 +19,14 @@ export function VehicleRoiTabs({
 }: {
   /** The page's name; the nav has no visible heading to borrow it from. */
   label: string;
-  labels: { fleet: string; estimate: string; ranking: string };
+  labels: { fleet: string; estimate: string; ranking: string; margin: string };
 }) {
   const pathname = usePathname();
   const tabs = [
     { href: "/vehicle-roi", label: labels.fleet },
     { href: "/vehicle-roi/estimate", label: labels.estimate },
     { href: "/vehicle-roi/ranking", label: labels.ranking },
+    { href: "/vehicle-roi/margin", label: labels.margin },
   ];
 
   return (

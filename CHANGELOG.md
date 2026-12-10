@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.97.1 - 2026-12-10
+
+### The rent estimate takes off a monthly parking fee charged to the owner
+
+Kevin, 12-10: 「车辆投资回报-租金预估, 除了管理分成这一个费用之外，再增加一个向车主收取的停车费/月设置」.
+
+- Under the management-share slider on Vehicle returns → Rent estimate there is now a monthly parking fee, default 0. What the owner keeps (the yearly figure, the dark part of each month's bar, the tooltip, the monthly average and the PDF report) is the gross less the share, less the fee for every month.
+- One calculation, `lib/rental-estimate/owner-net.ts`, read by both the page and the PDF, so they cannot disagree. Like the share, the fee is a setting on the page, not stored.
+- A slow month where the fee outweighs the owner's share shows the honest negative figure; the bar just loses its dark part.
+- Whole dollars, up to $5,000: the page and the PDF print whole dollars, so a $25.50 fee shown as "$26/mo" would not add up, and the cap keeps a stray keystroke from pushing the PDF's figure off the page.
+- The PDF's terms line reads "management share 30% · parking $150/mo", wrapping to two lines when it does not fit the box.
+- The assumptions now say what "you keep" does and does not take off; they used to say parking was not deducted.
+- The rental site's prices are untouched (they come from daily-rate and rate-seasonality). At a fee of 0 every figure is what it was.
+
 ## v1.97.0 - 2026-12-08
 
 ### What each car leaves you each month, and reminders for the bills you pay for it

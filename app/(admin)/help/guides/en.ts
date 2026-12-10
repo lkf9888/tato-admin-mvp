@@ -405,6 +405,7 @@ export const guides: Guide[] = [
           "Choose the model.",
           "Choose the year; the daily rate and monthly income it would earn with you are estimated below.",
           "The method button shows how the estimate is made.",
+          "Once a car is chosen, drag the TATO management share and enter the monthly parking fee charged to the owner; what the owner keeps is worked out again.",
         ],
       },
       {

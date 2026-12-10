@@ -22,6 +22,7 @@ import { BRAND as MARK, brandMarkSvg } from "@/lib/brand-mark";
 import type { Locale } from "@/lib/i18n";
 
 import type { VehicleEstimate } from "./index";
+import { ownerNet, type OwnerTerms } from "./owner-net";
 
 export const PAGE_WIDTH = 612;
 export const PAGE_HEIGHT = 792;
@@ -58,6 +59,8 @@ export type ReportCopy = {
   netLabel: string;
   grossLabel: string;
   commissionLabel: string;
+  /** "Parking {amount}/mo" — shown beside the share only when set. */
+  parkingSummary: string;
   chartTitle: string;
   statPeak: string;
   statTrough: string;
@@ -147,12 +150,11 @@ export async function drawReport(options: {
   estimate: VehicleEstimate;
   copy: ReportCopy;
   locale: Locale;
-  commission: number;
+  terms: OwnerTerms;
   monthLabel: (month: number, year: number) => string;
   currency: (value: number) => string;
 }): Promise<HTMLCanvasElement> {
-  const { estimate, copy, commission, monthLabel, currency } = options;
-  const ownerShare = 1 - commission / 100;
+  const { estimate, copy, terms, monthLabel, currency } = options;
   const mark = await loadMark();
 
   const canvas = document.createElement("canvas");
@@ -214,8 +216,19 @@ export async function drawReport(options: {
   // owner's share, boxed
   const boxW = 176;
   const boxX = PAGE_WIDTH - MARGIN - boxW;
+  // Terms under the figure: share, then parking when one is set. One
+  // line if it fits the box, otherwise one term per line and a box
+  // grown to hold them (there is room above the rule at 241).
+  ctx.font = font(8);
+  const termParts = [`${copy.commissionLabel} ${terms.commission}%`];
+  if (terms.parkingMonthly > 0) {
+    termParts.push(copy.parkingSummary.replace("{amount}", currency(terms.parkingMonthly)));
+  }
+  const joined = termParts.join(" · ");
+  const termLines = ctx.measureText(joined).width <= boxW - 28 ? [joined] : termParts;
+
   ctx.fillStyle = ACCENT_SOFT;
-  roundRect(ctx, boxX, 155, boxW, 66, 6);
+  roundRect(ctx, boxX, 155, boxW, 66 + (termLines.length - 1) * 11, 6);
   ctx.fill();
 
   // The label in ink: the darker orange is only 4.2:1 on the tint,
@@ -225,10 +238,10 @@ export async function drawReport(options: {
   ctx.fillText(copy.netLabel.toUpperCase(), boxX + 14, 176);
   ctx.fillStyle = ACCENT_TEXT;
   ctx.font = font(24, 700);
-  ctx.fillText(currency(estimate.annualGross * ownerShare), boxX + 14, 203);
+  ctx.fillText(currency(ownerNet(estimate.annualGross, terms, 12)), boxX + 14, 203);
   ctx.fillStyle = INK_SOFT;
   ctx.font = font(8);
-  ctx.fillText(`${copy.commissionLabel} ${commission}%`, boxX + 14, 216);
+  termLines.forEach((line, index) => ctx.fillText(line, boxX + 14, 216 + index * 11));
 
   rule(ctx, 241);
 
@@ -263,15 +276,21 @@ export async function drawReport(options: {
   estimate.months.forEach((month, index) => {
     const x = MARGIN + index * (barWidth + gap);
     const total = (month.gross / maxGross) * chartHeight;
-    const net = total * ownerShare;
+    // Clamped: parking larger than the month's share draws no net bar.
+    const net = Math.min(
+      total,
+      Math.max(0, (ownerNet(month.gross, terms) / maxGross) * chartHeight),
+    );
 
     ctx.fillStyle = BAR_TRACK;
     roundRect(ctx, x, chartBottom - total, barWidth, total, 2);
     ctx.fill();
 
-    ctx.fillStyle = ACCENT;
-    roundRect(ctx, x, chartBottom - net, barWidth, net, 2);
-    ctx.fill();
+    if (net > 0) {
+      ctx.fillStyle = ACCENT;
+      roundRect(ctx, x, chartBottom - net, barWidth, net, Math.min(2, net / 2));
+      ctx.fill();
+    }
 
     ctx.fillStyle = INK_MID;
     ctx.font = font(7, 600);
@@ -301,7 +320,7 @@ export async function drawReport(options: {
     [
       copy.statAverage,
       currency(estimate.averageMonthlyGross),
-      `${currency(estimate.averageMonthlyGross * ownerShare)} · ${copy.netLabel}`,
+      `${currency(ownerNet(estimate.averageMonthlyGross, terms))} · ${copy.netLabel}`,
     ],
   ];
   const colWidth = CONTENT / 3;

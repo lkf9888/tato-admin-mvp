@@ -68,6 +68,11 @@ export const rentalEstimateMessages = {
       commissionLabel: "TATO management share",
       commissionHint:
         "Drag to match the terms you're being offered. Your share is what lands with you before your own costs — insurance, financing, maintenance, depreciation.",
+      parkingLabel: "Parking fee charged to the owner",
+      parkingPerMonth: "/ month",
+      parkingHint:
+        "A flat monthly fee for parking the car, taken off what you keep every month. Leave it at 0 if there is none.",
+      parkingSummary: "Parking {amount}/mo",
 
       chartTitle: "Projected monthly income",
       chartHint: "Bars are Turo gross. The darker section is your share.",
@@ -110,7 +115,7 @@ export const rentalEstimateMessages = {
       assumption2:
         "Pricing follows the dynamic rates we run today, including airport delivery where it applies.",
       assumption3:
-        "Figures are gross rental income in Canadian dollars. They exclude insurance, financing, maintenance, cleaning, parking, depreciation and tax.",
+        "Figures are in Canadian dollars. The gross is rental income before anything comes off; what you keep takes off only the management share and any parking fee set for this estimate — not insurance, financing, maintenance, cleaning, depreciation or tax.",
       assumption4:
         "Past performance is not a promise. Demand, competition and platform terms all move.",
 
@@ -181,6 +186,10 @@ export const rentalEstimateMessages = {
       commissionLabel: "TATO 管理分成",
       commissionHint:
         "拖动以匹配你拿到的合作条件。「车主到手」是打给你的金额，尚未扣除你自己的成本——保险、贷款、保养、折旧。",
+      parkingLabel: "向车主收取的停车费",
+      parkingPerMonth: "/ 月",
+      parkingHint: "每月固定收取的停车费，每个月从「车主到手」中扣除。没有就填 0。",
+      parkingSummary: "停车费 {amount}/月",
 
       chartTitle: "未来 12 个月月度收入预估",
       chartHint: "柱高为 Turo 平台总收入，深色部分为车主到手。",
@@ -221,7 +230,7 @@ export const rentalEstimateMessages = {
       assumption1: "车辆由 TATO 托管，基本全时段上架可租。",
       assumption2: "定价采用我们目前实际执行的动态价格策略，含适用情况下的机场送取车。",
       assumption3:
-        "金额为加元计价的租金总收入，未扣除保险、贷款、保养、清洁、停车、折旧与税费。",
+        "金额以加元计。总收入未扣除任何费用；「车主到手」只扣除本次预估设置的管理分成和停车费，未扣除保险、贷款、保养、清洁、折旧与税费。",
       assumption4: "历史表现不构成承诺。市场需求、同行竞争和平台政策都会变化。",
 
       downloadAction: "下载 PDF 报告",

@@ -12,6 +12,7 @@ import {
   oldestEligibleYear,
   type VehicleEstimate,
 } from "@/lib/rental-estimate";
+import { MAX_PARKING_FEE, ownerNet, parseParkingFee } from "@/lib/rental-estimate/owner-net";
 import { cn, formatCurrencyCompact } from "@/lib/utils";
 
 /**
@@ -58,6 +59,9 @@ export function RentalEstimateTool({
   const [model, setModel] = useState("");
   const [year, setYear] = useState("");
   const [commission, setCommission] = useState(30);
+  // Kept as the raw field text so the box can be cleared while typing;
+  // parsed to a number (blank → 0) wherever it is used.
+  const [parkingInput, setParkingInput] = useState("");
   const [methodOpen, setMethodOpen] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
   const [building, setBuilding] = useState(false);
@@ -85,7 +89,7 @@ export function RentalEstimateTool({
     });
   }, [make, model, year, now]);
 
-  const ownerShare = 1 - commission / 100;
+  const terms = { commission, parkingMonthly: parseParkingFee(parkingInput) };
 
   // Quoted straight off the fitted model rather than typed into the
   // copy, so re-running scripts/build-rental-estimate-model.ts cannot
@@ -127,7 +131,7 @@ export function RentalEstimateTool({
       const canvas = await drawReport({
         estimate,
         locale,
-        commission,
+        terms,
         monthLabel,
         currency: (value) => formatCurrencyCompact(value, locale),
         copy: {
@@ -138,6 +142,7 @@ export function RentalEstimateTool({
           netLabel: copy.netLabel,
           grossLabel: copy.grossLabel,
           commissionLabel: copy.commissionLabel,
+          parkingSummary: copy.parkingSummary,
           chartTitle: copy.chartTitle,
           statPeak: copy.statPeak,
           statTrough: copy.statTrough,
@@ -319,7 +324,7 @@ export function RentalEstimateTool({
                   {copy.netLabel}
                 </p>
                 <p className="mt-1 text-[1.75rem] font-semibold leading-none tracking-tight text-[var(--brand)] tabular-nums">
-                  {formatCurrencyCompact(estimate.annualGross * ownerShare, locale)}
+                  {formatCurrencyCompact(ownerNet(estimate.annualGross, terms, 12), locale)}
                 </p>
               </div>
             </div>
@@ -350,6 +355,34 @@ export function RentalEstimateTool({
               <p className="mt-2.5 text-xs leading-5 text-[var(--ink-soft)]">
                 {copy.commissionHint}
               </p>
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                <label
+                  htmlFor="re-parking"
+                  className="text-[13px] font-medium text-[var(--ink-mid)]"
+                >
+                  {copy.parkingLabel}
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-[13px] text-[var(--ink-soft)]">$</span>
+                  <input
+                    id="re-parking"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    max={MAX_PARKING_FEE}
+                    step={10}
+                    placeholder="0"
+                    value={parkingInput}
+                    onChange={(event) => setParkingInput(event.target.value)}
+                    className="h-10 w-28 rounded-[var(--control-radius)] border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-right text-[15px] font-semibold text-[var(--ink)] tabular-nums outline-none transition focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)]"
+                  />
+                  <span className="text-[13px] text-[var(--ink-soft)]">{copy.parkingPerMonth}</span>
+                </div>
+              </div>
+              <p className="mt-2.5 text-xs leading-5 text-[var(--ink-soft)]">
+                {copy.parkingHint}
+              </p>
             </div>
           </div>
 
@@ -376,7 +409,12 @@ export function RentalEstimateTool({
             >
               {estimate.months.map((month, index) => {
                 const total = (month.gross / maxGross) * (CHART_HEIGHT - 26);
-                const net = total * ownerShare;
+                // Clamped: a month where parking outweighs the share
+                // has no dark section rather than one below the axis.
+                const net = Math.min(
+                  total,
+                  Math.max(0, (ownerNet(month.gross, terms) / maxGross) * (CHART_HEIGHT - 26)),
+                );
                 const active = hovered === index;
                 return (
                   <div
@@ -402,7 +440,7 @@ export function RentalEstimateTool({
                           {formatCurrencyCompact(month.gross, locale)}
                         </p>
                         <p className="mt-0.5 text-[11px] text-[var(--brand)] tabular-nums">
-                          {formatCurrencyCompact(month.gross * ownerShare, locale)}
+                          {formatCurrencyCompact(ownerNet(month.gross, terms), locale)}
                         </p>
                       </div>
                     ) : null}
@@ -433,7 +471,7 @@ export function RentalEstimateTool({
                     >
                       <div
                         className="absolute inset-x-0 bottom-0 rounded-t-[3px] bg-[var(--brand)]"
-                        style={{ height: Math.max(net, commission >= 100 ? 0 : 2) }}
+                        style={{ height: net > 0 ? Math.max(net, 2) : 0 }}
                       />
                     </div>
                   </div>
@@ -477,7 +515,7 @@ export function RentalEstimateTool({
               label={copy.statAverage}
               value={formatCurrencyCompact(estimate.averageMonthlyGross, locale)}
               foot={`${formatCurrencyCompact(
-                estimate.averageMonthlyGross * ownerShare,
+                ownerNet(estimate.averageMonthlyGross, terms),
                 locale,
               )} · ${copy.netLabel}`}
             />

@@ -54,6 +54,10 @@ export const rentalEstimateMessages = {
       commissionLabel: "TATO 管理分成",
       commissionHint:
         "拖動以匹配你拿到的合作條件。「車主到手」是打給你的金額，尚未扣除你自己的成本——保險、貸款、保養、折舊。",
+      parkingLabel: "向車主收取的停車費",
+      parkingPerMonth: "/ 月",
+      parkingHint: "每月固定收取的停車費，每個月從「車主到手」中扣除。沒有就填 0。",
+      parkingSummary: "停車費 {amount}/月",
 
       chartTitle: "未來 12 個月月度收入預估",
       chartHint: "柱高為 Turo 平台總收入，深色部分為車主到手。",
@@ -94,7 +98,7 @@ export const rentalEstimateMessages = {
       assumption1: "車輛由 TATO 託管，基本全時段上架可租。",
       assumption2: "定價採用我們目前實際執行的動態價格策略，含適用情況下的機場送取車。",
       assumption3:
-        "金額為加元計價的租金總收入，未扣除保險、貸款、保養、清潔、停車、折舊與稅費。",
+        "金額以加元計。總收入未扣除任何費用；「車主到手」只扣除本次預估設定的管理分成和停車費，未扣除保險、貸款、保養、清潔、折舊與稅費。",
       assumption4: "歷史表現不構成承諾。市場需求、同行競爭和平台政策都會變化。",
 
       downloadAction: "下載 PDF 報告",

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.97.3 - 2026-12-12
+
+### What a cancelled booking kept, and what an order still owes, leave the deposit out
+
+Follows v1.97.2, where a new direct booking's `totalPrice` became rent only. Kevin, 12-12: 「按这个顺序提交推送」.
+
+- **Kept after a cancel** (order timeline, and the monthly margin that uses it) is worked in rent terms. The part of a refund that returned the deposit (`cancelRefund.depositPart`) is not rent given back, and a deposit not yet returned is not kept: rent 400, deposit 300, refund 600 keeps 100; refund 100 keeps 400. Older orders are unchanged.
+- **Only an instalment plan's payment rows are everything paid.** On any other booking the rows are extra charges (a date change), already in `totalPrice`; they were taken as the whole amount, so the original checkout dropped out of what was kept.
+- **Still owed** on the order panel adds back the deposit kept out of `totalPrice` (`depositOutsideTotal`, sent with the order), since paid instalments include it: rent 2,000, deposit 500, first payment 1,500 owes 1,000, not 500.
+
 ## v1.97.2 - 2026-12-12
 
 ### A direct booking's refundable deposit no longer counts as revenue

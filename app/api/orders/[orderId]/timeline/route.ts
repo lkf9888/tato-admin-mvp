@@ -31,6 +31,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
       cancelledAt: true,
       earningBeforeCancel: true,
       totalPrice: true,
+      depositAmount: true,
       sourceMetadata: true,
     },
   });
@@ -60,9 +61,11 @@ export async function GET(_request: Request, { params }: { params: Params }) {
         }),
     order.status !== "cancelled"
       ? []
-      : prisma.orderPayment.findMany({ where: { orderId: order.id }, select: { amount: true, paidAt: true } }),
+      : prisma.orderPayment.findMany({ where: { orderId: order.id }, select: { amount: true, paidAt: true, note: true } }),
   ]);
-  const paidTotal = payments.length
+  // Only an instalment plan's rows are everything that was paid; on any
+  // other booking they are extra charges, already in totalPrice.
+  const paidTotal = payments.some((payment) => payment.note?.startsWith("Period "))
     ? payments.reduce((sum, payment) => (payment.paidAt ? sum + payment.amount : sum), 0)
     : null;
 

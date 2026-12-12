@@ -88,10 +88,11 @@ export async function loadVehicleMargins(workspaceId: string, monthCount: number
         earningBeforeCancel: true,
         pickupDatetime: true,
         totalPrice: true,
+        depositAmount: true,
         sourceMetadata: true,
         ownerLedgerSyncedAt: true,
         vehicle: { select: { ownerId: true } },
-        orderPayments: { select: { amount: true, paidAt: true } },
+        orderPayments: { select: { amount: true, paidAt: true, note: true } },
       },
     }),
     // Grouped by the trip's car, not the row's: a statement edit can move a
@@ -132,7 +133,10 @@ export async function loadVehicleMargins(workspaceId: string, monthCount: number
     }
     if (order.source === OrderSource.turo) return [];
     const paid = order.orderPayments;
-    const paidTotal = paid.length ? paid.reduce((sum, p) => (p.paidAt ? sum + p.amount : sum), 0) : null;
+    // Only an instalment plan's rows are everything paid (see the timeline route).
+    const paidTotal = paid.some((p) => p.note?.startsWith("Period "))
+      ? paid.reduce((sum, p) => (p.paidAt ? sum + p.amount : sum), 0)
+      : null;
     const kept = buildOrderTimeline(order, { paidTotal }).kept;
     return kept ? [{ vehicleId: order.vehicleId, pickupDatetime: order.pickupDatetime, revenue: kept }] : [];
   });

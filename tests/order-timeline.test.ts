@@ -75,3 +75,25 @@ test("a refund recorded on cancelling comes off what was kept", () => {
   assert.equal(timeline.kept, 0);
   assert.equal(timeline.notReceived, 500);
 });
+
+test("a refund's deposit part does not come off rent-only totals", () => {
+  const order = {
+    ...base,
+    source: "offline",
+    status: "cancelled",
+    totalPrice: 400,
+    earningBeforeCancel: 400,
+    sourceMetadata: JSON.stringify({ totalExcludesDeposit: true, chargedDeposit: 300, cancelRefund: { amount: 600, depositPart: 300 } }),
+  };
+  assert.equal(buildOrderTimeline(order).kept, 100);
+  // Paid instalments include the deposit: the whole refund comes off them.
+  assert.equal(buildOrderTimeline(order, { paidTotal: 700 }).kept, 100);
+  // A deposit only partly returned: what is still held is not kept.
+  const partly = {
+    ...order,
+    depositAmount: 300,
+    sourceMetadata: JSON.stringify({ totalExcludesDeposit: true, chargedDeposit: 300, cancelRefund: { amount: 100, depositPart: 100 } }),
+  };
+  assert.equal(buildOrderTimeline(partly).kept, 400);
+  assert.equal(buildOrderTimeline(partly, { paidTotal: 700 }).kept, 400);
+});

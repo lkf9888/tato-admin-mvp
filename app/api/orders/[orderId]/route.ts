@@ -1,4 +1,5 @@
 import { OrderStatus } from "@prisma/client";
+import { depositOutsideTotal } from "@/lib/direct-booking-deposit";
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -129,6 +130,7 @@ function buildResponseOrder(order: OrderForResponse) {
     cleaningFeeOnTrip: cleaningFees.cleaningFeeOnTrip,
     // Every charge this trip carried beyond the rent. The importer has
     // always captured these; nothing ever showed them.
+    depositOutsideTotal: depositOutsideTotal(order),
     feeLines: getOrderFeeLines(order.sourceMetadata),
   };
 }

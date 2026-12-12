@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { depositOutsideTotal } from "@/lib/direct-booking-deposit";
 import { deleteOrderAction, saveOfflineOrderAction, updateOrderStatusAction } from "@/app/actions";
 import { DateTimeField } from "@/components/date-time-field";
 import { requireAccessContext } from "@/lib/auth";
@@ -264,6 +265,7 @@ export default async function OrdersPage({
     externalOrderId: order.externalOrderId,
     ownerLedgerSyncedAt: order.ownerLedgerSyncedAt?.toISOString() ?? null,
     ...resolveOrderCleaningFees(order),
+    depositOutsideTotal: depositOutsideTotal(order),
     feeLines: getOrderFeeLines(order.sourceMetadata),
   }));
   const orderVehicleOptions = vehicles.map((vehicle) => ({

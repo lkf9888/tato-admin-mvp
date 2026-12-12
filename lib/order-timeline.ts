@@ -1,5 +1,6 @@
 import { OrderSource, OrderStatus } from "@prisma/client";
 
+import { depositOutsideTotal } from "@/lib/direct-booking-deposit";
 import { getOrderNetEarning } from "@/lib/utils";
 
 /**
@@ -24,6 +25,8 @@ export type TimelineOrder = {
   cancelledAt: Date | null;
   earningBeforeCancel: number | null;
   totalPrice: number | null;
+  /** Only for a direct booking whose deposit is kept out of totalPrice. */
+  depositAmount?: number | null;
   sourceMetadata: string | null;
 };
 
@@ -70,20 +73,34 @@ function hasCancelRefund(sourceMetadata: string | null): boolean {
   }
 }
 
-function cancelRefundAmount(sourceMetadata: string | null): number {
+function cancelRefundField(sourceMetadata: string | null, field: "amount" | "depositPart"): number {
   if (!sourceMetadata) return 0;
   try {
-    const amount = (JSON.parse(sourceMetadata) as { cancelRefund?: { amount?: unknown } })?.cancelRefund?.amount;
-    return typeof amount === "number" && Number.isFinite(amount) && amount > 0 ? amount : 0;
+    const refund = (JSON.parse(sourceMetadata) as { cancelRefund?: Record<string, unknown> })?.cancelRefund;
+    const value = refund?.[field];
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
   } catch {
     return 0;
   }
 }
 
 function keptAfterCancel(order: TimelineOrder, paidTotal: number | null | undefined): number | null {
-  const earned = paidTotal ?? getOrderNetEarning(order.sourceMetadata, order.totalPrice);
+  // Everything is worked in rent terms. Paid instalments include the
+  // deposit taken with the first one; since v1.97.2 a direct booking's
+  // totalPrice does not (depositOutsideTotal, 0 on older orders, whose
+  // deposit is in totalPrice and whose refunds have no depositPart). The
+  // part of a refund that returned the deposit is not rent given back, and
+  // a deposit not yet returned is not kept.
+  const deposit = depositOutsideTotal({
+    totalPrice: order.totalPrice,
+    depositAmount: order.depositAmount ?? null,
+    sourceMetadata: order.sourceMetadata,
+  });
+  const earned =
+    paidTotal != null ? paidTotal - deposit : getOrderNetEarning(order.sourceMetadata, order.totalPrice);
   if (earned == null) return null;
-  const refund = cancelRefundAmount(order.sourceMetadata);
+  const refund =
+    cancelRefundField(order.sourceMetadata, "amount") - cancelRefundField(order.sourceMetadata, "depositPart");
   // Only a settlement says what was kept: a refund recorded on cancelling,
   // or an amount that moved after the cancel (Turo's CSV replacing the
   // quote with what it pays). A cancel that changed nothing else -- Turo's

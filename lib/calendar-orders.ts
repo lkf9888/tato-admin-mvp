@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { depositOutsideTotal } from "@/lib/direct-booking-deposit";
 import { getOrderFeeLines } from "@/lib/ledger-policy";
 import { resolveOrderCleaningFees } from "@/lib/owner-commission";
 import { getDisplayOrderNote, getOrderNetEarning } from "@/lib/utils";
@@ -48,6 +49,7 @@ export type CalendarOrderPayload = {
   returnDatetime: string;
   totalPrice?: number | null;
   depositAmount?: number | null;
+  depositOutsideTotal?: number | null;
   pickupLocation?: string | null;
   returnLocation?: string | null;
   pickupSpot?: string | null;
@@ -93,6 +95,7 @@ export function toCalendarOrderPayload(order: CalendarOrderRow): CalendarOrderPa
     externalOrderId: order.externalOrderId,
     ownerLedgerSyncedAt: order.ownerLedgerSyncedAt?.toISOString() ?? null,
     ...resolveOrderCleaningFees(order),
+    depositOutsideTotal: depositOutsideTotal(order),
     feeLines: getOrderFeeLines(order.sourceMetadata),
   };
 }

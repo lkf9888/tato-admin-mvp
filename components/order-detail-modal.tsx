@@ -45,6 +45,9 @@ export type EditableOrder = {
   returnDatetime: string;
   totalPrice?: number | null;
   depositAmount?: number | null;
+  /** The deposit charged with a direct booking but kept out of
+   *  totalPrice (depositOutsideTotal, v1.97.2); 0 or absent otherwise. */
+  depositOutsideTotal?: number | null;
   pickupLocation?: string | null;
   returnLocation?: string | null;
   /** Where the car is handed over, exactly (lib/order-handover.ts). */
@@ -1392,7 +1395,11 @@ export function OrderDetailModal({
   // Against the trip's own price when it has one, because that is the
   // number the operator is trying to collect -- not the sum of the
   // rows, which would always show zero outstanding.
-  const owedAgainst = currentOrder.totalPrice ?? scheduledTotal;
+  // Paid instalments include the deposit; totalPrice no longer does.
+  const owedAgainst =
+    currentOrder.totalPrice != null
+      ? currentOrder.totalPrice + (currentOrder.depositOutsideTotal ?? 0)
+      : scheduledTotal;
   const outstanding = Math.max(owedAgainst - paidTotal, 0);
 
   const tabs: Array<{ key: OrderTab; label: string; badge?: string }> = [

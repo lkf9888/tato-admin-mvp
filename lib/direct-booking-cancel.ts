@@ -2,6 +2,7 @@ import "server-only";
 
 import { OrderStatus } from "@prisma/client";
 
+import { depositPartOfRefund } from "@/lib/direct-booking-deposit";
 import { sendBookingDecisionEmail } from "@/lib/direct-booking-email";
 import { logActivity, reconcileVehicleConflicts } from "@/lib/orders";
 import { cancellationFields } from "@/lib/order-timeline";
@@ -84,7 +85,16 @@ export async function cancelDirectBookingWithRefund(input: {
       // What went back to the renter, kept on the order: `totalPrice`
       // stays what was charged, so without this a fully refunded trip
       // would read as all kept. Read by lib/order-timeline.ts.
-      ...(stripeRefundId ? { sourceMetadata: withCancelRefund(order.sourceMetadata, refundAmount, stripeRefundId) } : {}),
+      ...(stripeRefundId
+        ? {
+            sourceMetadata: withCancelRefund(
+              order.sourceMetadata,
+              refundAmount,
+              depositPartOfRefund(order, refundAmount),
+              stripeRefundId,
+            ),
+          }
+        : {}),
       ...(input.archive ? { isArchived: true } : {}),
     },
   });
@@ -122,7 +132,7 @@ export async function cancelDirectBookingWithRefund(input: {
 }
 
 /** `cancelRefund` written into the order's metadata, other keys untouched. */
-function withCancelRefund(sourceMetadata: string | null, amount: number, stripeRefundId: string) {
+function withCancelRefund(sourceMetadata: string | null, amount: number, depositPart: number, stripeRefundId: string) {
   let parsed: unknown = {};
   try {
     if (sourceMetadata) parsed = JSON.parse(sourceMetadata);
@@ -132,5 +142,11 @@ function withCancelRefund(sourceMetadata: string | null, amount: number, stripeR
   // Metadata that is not an object is left as it is: overwriting it would
   // lose the payment details the refund and handover read.
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return sourceMetadata;
-  return JSON.stringify({ ...parsed, cancelRefund: { amount, stripeRefundId, at: new Date().toISOString() } });
+  // `amount` is everything that went back; `depositPart` is how much of it
+  // was the deposit, which on an order made from v1.97.2 is not in
+  // `totalPrice` (lib/direct-booking-deposit.ts).
+  return JSON.stringify({
+    ...parsed,
+    cancelRefund: { amount, depositPart, stripeRefundId, at: new Date().toISOString() },
+  });
 }

@@ -11,6 +11,7 @@ import {
 } from "@/lib/direct-booking-email-template";
 import { formatBookingMoment, isDateOnlyMoment, utcToZonedDate, utcToZonedTime } from "@/lib/booking-time";
 import { getDirectBookingDays } from "@/lib/direct-booking";
+import { bookingChargeTotal } from "@/lib/direct-booking-deposit";
 import { formatSiteSender } from "@/lib/site-sender";
 import { sendMail } from "@/lib/email";
 import { getAppUrl } from "@/lib/stripe";
@@ -84,6 +85,7 @@ export function buildDirectBookingEmailValues(input: {
   balanceDue?: number | null;
   bookingUrl?: string | null;
 }): DirectBookingEmailValues {
+  const chargeTotal = bookingChargeTotal(input.order);
   const days =
     readBookedDays(input.order.sourceMetadata) ??
     getDirectBookingDays(
@@ -111,16 +113,20 @@ export function buildDirectBookingEmailValues(input: {
     // Paid today, not the contract value: the default wording puts
     // this next to "Paid today", and a renter on an instalment plan
     // has handed over the first period only.
+    // What the card took, deposit included: `totalPrice` is rent only
+    // from v1.97.2, and the renter is told what left their card.
     totalAmount:
       input.paidAmount != null
         ? formatCurrency(input.paidAmount)
-        : input.order.totalPrice != null
-          ? formatCurrency(input.order.totalPrice)
+        : chargeTotal != null
+          ? formatCurrency(chargeTotal)
           : "",
-    // Both blank on a single payment, so their lines drop out.
+    // Both blank on a single payment, so their lines drop out. The booking
+    // total includes the deposit so that paid today plus the balance adds
+    // up to it.
     bookingTotal:
-      input.balanceDue != null && input.balanceDue > 0 && input.order.totalPrice != null
-        ? formatCurrency(input.order.totalPrice)
+      input.balanceDue != null && input.balanceDue > 0 && chargeTotal != null
+        ? formatCurrency(chargeTotal)
         : "",
     balanceDue:
       input.balanceDue != null && input.balanceDue > 0 ? formatCurrency(input.balanceDue) : "",
@@ -504,9 +510,14 @@ async function loadOperatorRecipients(workspaceId: string) {
  */
 export async function sendNewBookingNotice(input: {
   workspaceId: string;
-  order: Pick<Order, "id" | "renterName" | "renterPhone" | "pickupDatetime" | "returnDatetime" | "totalPrice">;
+  order: Pick<
+    Order,
+    "id" | "renterName" | "renterPhone" | "pickupDatetime" | "returnDatetime" | "totalPrice" | "depositAmount" | "sourceMetadata"
+  >;
   vehicle: Pick<Vehicle, "plateNumber" | "brand" | "model" | "year" | "turoListingName">;
   renterEmail: string | null;
+  /** What the card took today; on an instalment plan only the first period. */
+  paidAmount?: number | null;
 }): Promise<{ ok: boolean; reason?: string }> {
   try {
     const { site, brandName, recipients } = await loadOperatorRecipients(input.workspaceId);
@@ -518,7 +529,11 @@ export async function sendNewBookingNotice(input: {
       "",
       `车辆 Car: ${car}`,
       `行程 Trip: ${trip}`,
-      input.order.totalPrice != null ? `已付 Paid: ${formatCurrency(input.order.totalPrice, "en")}` : null,
+      // What the card took, deposit included (`totalPrice` is rent only
+      // from v1.97.2), and on an instalment plan only the first period.
+      (input.paidAmount ?? bookingChargeTotal(input.order)) != null
+        ? `已付 Paid: ${formatCurrency(input.paidAmount ?? bookingChargeTotal(input.order) ?? 0, "en")}`
+        : null,
       [input.order.renterPhone, input.renterEmail].filter(Boolean).length
         ? `租客 Renter: ${[input.order.renterPhone, input.renterEmail].filter(Boolean).join(" · ")}`
         : null,

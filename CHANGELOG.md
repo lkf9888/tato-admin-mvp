@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.97.2 - 2026-12-12
+
+### A direct booking's refundable deposit no longer counts as revenue
+
+The site's checkout charges rent and the refundable deposit together, and the whole charge was saved as the order's `totalPrice`. That is the number the dashboard, vehicle earnings and the owner ledger read, so every direct booking with a deposit overstated revenue by the deposit, and the rental agreement printed the deposit inside the rental price. From now on `totalPrice` is rent only: the deposit line comes off a single charge, and off an instalment plan's contract total. The order is flagged `totalExcludesDeposit`, and the deposit the card took is frozen as `chargedDeposit`, because the deposit column can be edited later and the charge cannot.
+
+What the renter paid still includes the deposit. The renter's page, the cancellation quote and the refund cap read `bookingChargeTotal` (`lib/direct-booking-deposit.ts`), so a free cancellation still refunds rent and deposit, and a late one keeps rent but never the deposit. The confirmation email and the operator's new-booking email say what left the card, which on an instalment plan is only the first period. A cancellation refund now records how much of it was the deposit (`cancelRefund.depositPart`, which goes back first).
+
+Orders made before this version keep their whole charge in `totalPrice` and are read exactly as before, so nothing counts the deposit twice. Production had no direct booking with a deposit when this shipped (checked read-only on 2026-12-12: one direct booking, cancelled, no deposit), so nothing needs backfilling.
+
 ## v1.97.1 - 2026-12-10
 
 ### The rent estimate takes off a monthly parking fee charged to the owner

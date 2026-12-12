@@ -6,6 +6,7 @@ import { BookingRequestKind, BookingRequestStatus, OrderStatus, type Prisma } fr
 import { getCancellationQuote, type CancellationQuote } from "@/lib/booking-changes";
 import { dateToDateOnly, hasTimedBookingConflict, padTripWindow } from "@/lib/direct-booking";
 import { getBookingPolicyForVehicle } from "@/lib/booking-policy-server";
+import { bookingChargeTotal, depositOutsideTotal, totalExcludesDeposit } from "@/lib/direct-booking-deposit";
 import { prisma } from "@/lib/prisma";
 import { resolveVehicleDailyRate } from "@/lib/vehicle-pricing";
 
@@ -73,13 +74,15 @@ export type BookingForRenter = NonNullable<Awaited<ReturnType<typeof loadBooking
 export function getAmountsPaid(order: BookingForRenter) {
   const paidRows = order.orderPayments.filter((row) => row.paidAt !== null);
   // An instalment plan's value is the whole contract, so what was paid
-  // is its paid rows. Any other booking's value is what was charged --
-  // and a paid extra-days charge is added to it -- so its own rows (an
-  // extra charge) are not the whole story and must not replace it.
+  // is its paid rows (the first holds the deposit). Any other booking's
+  // value is what was charged -- and a paid extra-days charge is added to
+  // it -- so its own rows (an extra charge) are not the whole story and
+  // must not replace it. `totalPrice` is rent only on bookings made from
+  // v1.97.2, so the deposit taken with it is added back.
   const isInstalmentPlan = order.orderPayments.some((row) => row.note?.startsWith("Period "));
   const paidAmount = isInstalmentPlan
     ? paidRows.reduce((sum, row) => sum + row.amount, 0)
-    : order.totalPrice ?? 0;
+    : bookingChargeTotal(order) ?? 0;
   const outstanding = order.orderPayments
     .filter((row) => row.paidAt === null)
     .reduce((sum, row) => sum + row.amount, 0);
@@ -87,7 +90,9 @@ export function getAmountsPaid(order: BookingForRenter) {
   return {
     paidAmount,
     outstanding,
-    depositAmount: order.depositAmount ?? 0,
+    // The deposit the card took when it is frozen on the order (v1.97.2):
+    // the column can be edited after checkout, the charge cannot.
+    depositAmount: totalExcludesDeposit(order.sourceMetadata) ? depositOutsideTotal(order) : order.depositAmount ?? 0,
   };
 }
 

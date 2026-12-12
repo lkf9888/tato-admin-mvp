@@ -30,6 +30,7 @@ import {
 } from "@/lib/rental-agreement";
 import { getAppUrl, getStripeClient } from "@/lib/stripe";
 import { logActivity, reconcileVehicleConflicts } from "@/lib/orders";
+import { CHARGED_DEPOSIT_KEY, rentFromCharge, TOTAL_EXCLUDES_DEPOSIT_KEY } from "@/lib/direct-booking-deposit";
 import { prisma } from "@/lib/prisma";
 import { refundDirectBookingCharge } from "@/lib/stripe-refunds";
 import { resolveUploadPath } from "@/lib/uploads";
@@ -388,11 +389,17 @@ export async function persistDirectBookingFromCheckoutSession(session: Stripe.Ch
   // charge as `totalPrice` would understate every revenue figure in
   // the app and hide the fact that money is still owed -- which is
   // exactly what OrderPayment rows exist to answer.
-  const totalPrice =
+  const depositAmount = metadata.depositAmount ? Number(metadata.depositAmount) : null;
+  // Rent only: the card took the refundable deposit too (a checkout line,
+  // and part of an instalment plan's contract total), but held money is
+  // not revenue, and `totalPrice` is what revenue and owner shares read
+  // (lib/direct-booking-deposit.ts, v1.97.2).
+  const totalPrice = rentFromCharge(
     isInstalmentPlan && contractTotal != null && Number.isFinite(contractTotal)
       ? roundCurrencyAmount(contractTotal)
-      : chargedAmount;
-  const depositAmount = metadata.depositAmount ? Number(metadata.depositAmount) : null;
+      : chargedAmount,
+    depositAmount,
+  );
 
   // The saved card, for a later charge (a late return, an early
   // pickup). Looked up rather than required: an older session saved
@@ -452,6 +459,9 @@ export async function persistDirectBookingFromCheckoutSession(session: Stripe.Ch
       renterToken: mintRenterToken(),
       sourceMetadata: JSON.stringify({
         channel: "direct-booking",
+        // `totalPrice` above is rent only; the deposit is `depositAmount`.
+        [TOTAL_EXCLUDES_DEPOSIT_KEY]: true,
+        [CHARGED_DEPOSIT_KEY]: depositAmount && Number.isFinite(depositAmount) && depositAmount > 0 ? depositAmount : 0,
         stripeCheckoutSessionId: session.id,
         stripePaymentIntent: paymentIntentId,
         stripeCustomerId,
@@ -560,6 +570,8 @@ export async function persistDirectBookingFromCheckoutSession(session: Stripe.Ch
     order,
     vehicle,
     renterEmail: confirmationEmail,
+    // What the card took today: on an instalment plan, the first period.
+    paidAmount: chargedAmount,
   });
 
   // The rental agreement, prefilled and sent for signature. Swallows

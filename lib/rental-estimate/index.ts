@@ -373,3 +373,22 @@ export function estimateVehicle(options: {
     },
   };
 }
+
+/**
+ * The fitted seasonal shape for a body family ("small" | "suv" | "big" |
+ * "ev"), keyed "1".."12", averaging 1. Exposed so the city layer in
+ * `market.ts` can lay Turo's annual figures over the same Vancouver
+ * shape; `estimateVehicle` above reads `M.season` directly and does not
+ * go through here.
+ */
+export function seasonCurve(family: string): Record<string, number> {
+  return M.season[family] ?? M.season.suv;
+}
+
+/** Body family of a catalogue segment, as the season curves are keyed. */
+export function segmentFamily(segment: Segment): string {
+  return M.family[segment] ?? "suv";
+}
+
+/** Quartiles of real car-months around their own prediction. */
+export const ESTIMATE_BAND = { p25: M.band.p25, p75: M.band.p75 };

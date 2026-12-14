@@ -36,6 +36,37 @@ export const rentalEstimateMessages = {
         "金額為扣除 Turo 分成後的淨收益。每公里收益只計有里程錶讀數的訂單；年化回報 = 近 12 個月淨收益 ÷ 購車價。",
     },
     rentalEstimate: {
+      cityLabel: "城市",
+      cityNames: {
+        vancouver: "溫哥華",
+        calgary: "卡爾加里",
+        edmonton: "埃德蒙頓",
+        toronto: "多倫多",
+        mississauga: "密西沙加",
+        markham: "萬錦",
+        ottawa: "渥太華",
+        "montr-al": "蒙特利爾",
+        laval: "拉瓦爾",
+        "quebec-city": "魁北克城",
+        halifax: "哈利法克斯",
+        "st-john-s": "聖約翰斯",
+      },
+      bodyNames: {
+        "Box truck": "廂式貨車",
+        "Cargo van": "貨運廂式車",
+        "Compact SUV": "緊湊型 SUV",
+        Convertible: "敞篷車",
+        Coupe: "雙門跑車",
+        Hatchback: "兩廂車",
+        "Large SUV": "大型 SUV",
+        "Midsize SUV": "中型 SUV",
+        Minivan: "MPV",
+        "Passenger van": "客運麵包車",
+        "Pickup truck": "皮卡",
+        Sedan: "轎車",
+        "Sedan (Deluxe)": "中高階轎車",
+        "Sedan (Super Deluxe)": "豪華轎車",
+      },
       makeLabel: "品牌",
       modelLabel: "車型",
       yearLabel: "年份",
@@ -45,7 +76,10 @@ export const rentalEstimateMessages = {
       yearHint: "Turo 加拿大隻接受車齡 12 年以內的車，即 {oldest} 年及以後。",
 
       emptyTitle: "選擇車型後顯示預估結果",
-      emptyCopy: "已收錄 360 款加拿大在售車型，覆蓋 Turo 加拿大允許上架的全部年份。",
+      emptyCopy:
+        "覆蓋加拿大 12 個城市。溫哥華我們運營過的車型按自己的訂單資料預估，其餘按 Turo 公佈的該城市資料。",
+      noDataTitle: "{city}暫無這款車的資料",
+      noDataCopy: "Turo 沒有公佈{city}這一年款 {model} 或同類車身的資料，我們在那裡也沒有運營過。可以換個相近年份或城市試試。",
 
       headlineLabel: "預計第一年收入",
       headlineRange: "通常在 {low} – {high} 之間",
@@ -75,6 +109,19 @@ export const rentalEstimateMessages = {
       evidenceSegment:
         "我們沒有運營過 {model}。該預估來自同等價值、同類車身的車輛在我們車隊中的表現規律——這套規律在留一驗證中，{within} 的車年度誤差在 20% 以內。",
       evidenceExtrapolated: "這款車的價值超出我們實際運營過的區間，結果僅供參考，不構成報價。",
+      evidenceTuroModelTitle: "來自 Turo 的{city}資料",
+      evidenceTuroModel:
+        "Turo 公佈的{city}資料：{model}（{years} 年款）每個出租日收入 {perDay}，當地{body}每月大約租出 {days} 天。",
+      evidenceTuroCategoryTitle: "來自 Turo 的同類車身平均",
+      evidenceTuroCategory:
+        "Turo 沒有公佈{city}的 {model} 資料，這裡用當地 {year} 年款{body}的平均值：每個出租日 {perDay}，每月大約租出 {days} 天。",
+      evidenceThinOwn: "這款車我們只運營過 {months} 個「車-月」，資料不夠，以 Turo 的數字為準。",
+      evidenceSeason: "Turo 沒有逐月資料，月度分佈沿用我們自己溫哥華訂單的季節規律。",
+      evidenceSeasonElsewhere:
+        "Turo 沒有逐月資料，月度分佈沿用我們自己溫哥華訂單的季節規律；{city}的淡旺季可能不同。",
+      evidenceNotCatalogued: "這款車不在我們的車型目錄裡，所以不顯示車輛估值。",
+      evidenceUplift:
+        "已按 TATO 託管實測加成 ×{uplift}：在我們運營滿 {min} 個「車-月」的車型上，我們的收入中位數比 Turo 城市平均高 {pct}%。",
 
       methodTitle: "預估方法",
       methodToggleOpen: "檢視計算方法",
@@ -93,6 +140,9 @@ export const rentalEstimateMessages = {
       methodPoint4Title: "準確度",
       methodPoint4:
         "採用留一交叉驗證（每次剔除一台車，用其餘車輛預測它）：第一年總收入的中位誤差為 {error}，{within} 的車落在 20% 誤差以內。單個月份波動更大——一筆長租就能顯著改變某個月。",
+      methodPoint5Title: "其餘由 Turo 的資料補上",
+      methodPoint5:
+        "只有在溫哥華、且我們運營滿 {min} 個「車-月」的車型，才以自己的歷史為準。其餘——沒運營過的車型，以及其他所有城市——用 Turo Carculator 的資料（{fetched} 獲取）：該車型在該城市每個出租日的收入，乘以同類車身在當地每月實際租出的天數，再按 TATO 託管實測加成 ×{uplift}（我們運營的車型比 Turo 城市平均高這麼多）。溫哥華的車如果 Turo 沒有任何資料，仍按我們自己的模型預估，不論運營月數多少。",
 
       assumptionsTitle: "預估的前提假設",
       assumption1: "車輛由 TATO 託管，基本全時段上架可租。",
@@ -111,5 +161,7 @@ export const rentalEstimateMessages = {
       reportEvidenceSegment: "該預估來自同等價值、同類車身的車輛在我們車隊中的表現規律。",
       reportBasis:
         "基於 {trips} 筆已完成的 Turo 訂單，覆蓋 {vehicles} 台車，時間跨度 {from} 至 {to}，全部為大溫地區實際出租記錄。採用留一交叉驗證，第一年總收入的中位誤差為 {error}。",
+      reportBasisTuro:
+        "來自 Turo Carculator 的{city}資料（{fetched} 獲取）：2025 年 8 月至 2026 年 8 月車主每個出租日的收入，以及 2025 年每月租出天數；已按 TATO 託管實測加成 ×{uplift}。",
     },
   } as const;

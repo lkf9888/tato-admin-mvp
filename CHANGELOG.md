@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.98.0 - 2026-12-14
+
+### The rent estimate covers twelve Canadian cities, from Turo's own figures where we have no history
+
+Kevin, 12-14: update the estimate from Turo's Carculator (<https://turo.com/ca/en/car-rental/canada/carculator>); our own history wins where we have it, Turo's figures for unverified models and other cities; add a city picker; add Turo-only models; raise Turo figures ×1.17 and say so on the page. 「改完后提交推送」.
+
+- **City picker** on /vehicle-roi/estimate: Vancouver (default), Calgary, Edmonton, Toronto, Mississauga, Markham, Ottawa, Montréal, Laval, Quebec City, Halifax, St. John's.
+- **Which source.** In Vancouver, a model we have run for at least 10 vehicle-months keeps our own model. Everything else, and every other city, uses Turo: the model's host earnings per booked day in that city (median of its rows within two model years) × the days a car of its body type is actually booked there per month × 12 — not the 21 days Turo's own slider starts at. With no row for the model, Turo's average for the body type and year. Where Turo has nothing, Vancouver falls back on our own model and other cities say there is no data.
+- **×1.17 TATO uplift** on every Turo-sourced figure (`TATO_UPLIFT` in `lib/rental-estimate/market.ts`): on the models we have run for 10+ vehicle-months, our earnings sit a median 17% above Turo's city average for the same car. The page and PDF say so; our own history is not multiplied. A 2022 Corolla in Vancouver now reads $5,905 a year (was $9,759 from our generic curve).
+- **Turo's "earnings" are host earnings**, the same quantity our model is fitted on (Turo's trip-earnings "Total earnings"). Months follow our Vancouver seasonal curve; other cities are told their season may differ.
+- **About 240 models Turo lists that our catalogue lacks** are pickable, shown with income only and no car value.
+- **Data:** Turo's public data file is kept as fetched in `lib/rental-estimate/turo/carculator-ca-2026-12-14.json`; `scripts/build-turo-market.ts` builds `turo-market.json` and the comparison `docs/rental-estimate-turo-2026-12-14.csv` / `.md` (3,322 Vancouver model-years: 416 on our history, 2,906 on Turo).
+- **The rental site's prices do not move**: `estimateVehicle`, `model.json` and `daily-rate` are unchanged. The purchase ranking still uses our model alone.
+
 ## v1.97.3 - 2026-12-12
 
 ### What a cancelled booking kept, and what an order still owes, leave the deposit out

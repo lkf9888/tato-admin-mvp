@@ -21,7 +21,7 @@
 import { BRAND as MARK, brandMarkSvg } from "@/lib/brand-mark";
 import type { Locale } from "@/lib/i18n";
 
-import type { VehicleEstimate } from "./index";
+import type { MarketEstimate } from "./market";
 import { ownerNet, type OwnerTerms } from "./owner-net";
 
 export const PAGE_WIDTH = 612;
@@ -147,14 +147,16 @@ async function loadMark() {
 }
 
 export async function drawReport(options: {
-  estimate: VehicleEstimate;
+  estimate: MarketEstimate;
+  /** City the estimate is for, already in the reader's language. */
+  place: string;
   copy: ReportCopy;
   locale: Locale;
   terms: OwnerTerms;
   monthLabel: (month: number, year: number) => string;
   currency: (value: number) => string;
 }): Promise<HTMLCanvasElement> {
-  const { estimate, copy, terms, monthLabel, currency } = options;
+  const { estimate, copy, terms, monthLabel, currency, place } = options;
   const mark = await loadMark();
 
   const canvas = document.createElement("canvas");
@@ -186,11 +188,14 @@ export async function drawReport(options: {
 
   ctx.fillStyle = INK_MID;
   ctx.font = font(12, 600);
-  ctx.fillText(`${estimate.year} ${estimate.make} ${estimate.model}`, MARGIN, 111);
+  ctx.fillText(`${estimate.year} ${estimate.make} ${estimate.model} · ${place}`, MARGIN, 111);
 
   ctx.fillStyle = INK_SOFT;
   ctx.font = font(9);
-  ctx.fillText(`${copy.vehicleValueLabel} ${currency(estimate.value)}`, MARGIN, 127);
+  // A model outside our catalogue has no value estimate; leave the line out.
+  if (estimate.value !== null) {
+    ctx.fillText(`${copy.vehicleValueLabel} ${currency(estimate.value)}`, MARGIN, 127);
+  }
 
   rule(ctx, 145);
 

@@ -3,15 +3,19 @@
 import { useMemo, useState } from "react";
 
 import { getLocaleTag, type Locale, type Messages } from "@/lib/i18n";
+import { FIT_SUMMARY, oldestEligibleYear } from "@/lib/rental-estimate";
 import {
-  estimateVehicle,
-  FIT_SUMMARY,
-  eligibleYears,
-  listMakes,
-  listModels,
-  oldestEligibleYear,
-  type VehicleEstimate,
-} from "@/lib/rental-estimate";
+  DEFAULT_MARKET,
+  estimateForMarket,
+  listAllMakes,
+  listAllModels,
+  listAllYears,
+  MARKETS,
+  MIN_OWN_MONTHS,
+  TATO_UPLIFT,
+  TURO_SOURCE,
+  type MarketEstimate,
+} from "@/lib/rental-estimate/market";
 import { MAX_PARKING_FEE, ownerNet, parseParkingFee } from "@/lib/rental-estimate/owner-net";
 import { cn, formatCurrencyCompact } from "@/lib/utils";
 
@@ -44,17 +48,101 @@ function abbreviate(value: number, locale: Locale) {
 
 const CHART_HEIGHT = 208;
 
+type Copy = Messages["rentalEstimate"];
+
+function cityName(copy: Copy, market: string) {
+  return (copy.cityNames as Record<string, string>)[market] ?? market;
+}
+
+/**
+ * Where an estimate's numbers came from, as a title and the sentences
+ * under it. The page and the PDF both say it, so it is written once.
+ */
+function describeSource(
+  estimate: MarketEstimate,
+  copy: Copy,
+  locale: Locale,
+  accuracyWithin: string,
+): { title: string; lines: string[]; warn?: string } {
+  const source = estimate.source;
+  const model = `${estimate.make} ${estimate.model}`;
+  const city = cityName(copy, estimate.market);
+  if (source.kind === "tato" || source.kind === "tato-segment") {
+    const direct = source.kind === "tato" && source.ownMonths > 0;
+    return {
+      title: direct ? copy.evidenceDirectTitle : copy.evidenceSegmentTitle,
+      lines: [
+        direct
+          ? fill(copy.evidenceDirect, { months: source.ownMonths, model })
+          : fill(copy.evidenceSegment, { model, within: accuracyWithin }),
+      ],
+      warn: source.extrapolated ? copy.evidenceExtrapolated : undefined,
+    };
+  }
+  const body = (copy.bodyNames as Record<string, string>)[source.body] ?? source.body;
+  const perDay = formatCurrencyCompact(Math.round(source.perDay), locale);
+  const lines =
+    source.kind === "turo-model"
+      ? [
+          fill(copy.evidenceTuroModel, {
+            city,
+            model,
+            years:
+              source.fromYear === source.toYear
+                ? source.fromYear
+                : `${source.fromYear}–${source.toYear}`,
+            perDay,
+            body,
+            days: source.daysPerMonth,
+          }),
+        ]
+      : [
+          fill(copy.evidenceTuroCategory, {
+            city,
+            model,
+            year: source.turoYear,
+            body,
+            perDay,
+            days: source.daysPerMonth,
+          }),
+        ];
+  if (source.ownMonths > 0 && estimate.market === DEFAULT_MARKET) {
+    lines.push(fill(copy.evidenceThinOwn, { months: source.ownMonths }));
+  }
+  lines.push(
+    estimate.market === DEFAULT_MARKET
+      ? copy.evidenceSeason
+      : fill(copy.evidenceSeasonElsewhere, { city }),
+  );
+  lines.push(
+    fill(copy.evidenceUplift, {
+      uplift: TATO_UPLIFT,
+      min: MIN_OWN_MONTHS,
+      pct: Math.round((TATO_UPLIFT - 1) * 100),
+    }),
+  );
+  if (estimate.value === null) lines.push(copy.evidenceNotCatalogued);
+  return {
+    title: fill(
+      source.kind === "turo-model" ? copy.evidenceTuroModelTitle : copy.evidenceTuroCategoryTitle,
+      { city },
+    ),
+    lines,
+  };
+}
+
 export function RentalEstimateTool({
   locale,
   copy,
 }: {
   locale: Locale;
-  copy: Messages["rentalEstimate"];
+  copy: Copy;
 }) {
   const now = useMemo(() => new Date(), []);
   const thisYear = now.getFullYear();
-  const makes = useMemo(() => listMakes(thisYear), [thisYear]);
+  const makes = useMemo(() => listAllMakes(thisYear), [thisYear]);
 
+  const [market, setMarket] = useState(DEFAULT_MARKET);
   const [make, setMake] = useState("");
   const [model, setModel] = useState("");
   const [year, setYear] = useState("");
@@ -67,19 +155,21 @@ export function RentalEstimateTool({
   const [building, setBuilding] = useState(false);
   const [downloadError, setDownloadError] = useState(false);
 
-  const models = useMemo(() => (make ? listModels(make, thisYear) : []), [make, thisYear]);
+  const models = useMemo(() => (make ? listAllModels(make, thisYear) : []), [make, thisYear]);
 
   // Only years Turo Canada will accept, further clipped to the years the
   // chosen model was actually sold here. Offering a number for a car
   // that cannot be listed is worse than offering none.
   const years = useMemo(
-    () => (model ? eligibleYears(make, model, thisYear) : eligibleYears("", "", thisYear)),
+    () => listAllYears(model ? make : "", model, thisYear),
     [make, model, thisYear],
   );
 
-  const estimate: VehicleEstimate | null = useMemo(() => {
+  const chosen = Boolean(make && model && year);
+  const estimate: MarketEstimate | null = useMemo(() => {
     if (!make || !model || !year) return null;
-    return estimateVehicle({
+    return estimateForMarket({
+      market,
       make,
       model,
       year: Number(year),
@@ -87,7 +177,7 @@ export function RentalEstimateTool({
       startMonth: now.getMonth() + 1,
       now: now.getFullYear(),
     });
-  }, [make, model, year, now]);
+  }, [market, make, model, year, now]);
 
   const terms = { commission, parkingMonthly: parseParkingFee(parkingInput) };
 
@@ -110,6 +200,7 @@ export function RentalEstimateTool({
   }, [locale]);
 
   const maxGross = estimate ? Math.max(...estimate.months.map((m) => m.gross)) : 1;
+  const evidence = estimate ? describeSource(estimate, copy, locale, accuracy.within) : null;
 
   /**
    * Build the leave-behind PDF.
@@ -130,6 +221,7 @@ export function RentalEstimateTool({
 
       const canvas = await drawReport({
         estimate,
+        place: cityName(copy, estimate.market),
         locale,
         terms,
         monthLabel,
@@ -147,21 +239,29 @@ export function RentalEstimateTool({
           statPeak: copy.statPeak,
           statTrough: copy.statTrough,
           statAverage: copy.statAverage,
-          evidenceTitle:
-            estimate.evidence.kind === "direct"
-              ? copy.evidenceDirectTitle
-              : copy.evidenceSegmentTitle,
+          evidenceTitle: evidence?.title ?? "",
           evidenceBody:
-            estimate.evidence.kind === "direct"
-              ? fill(copy.reportEvidenceDirect, { months: estimate.evidence.vehicleMonths })
-              : copy.reportEvidenceSegment,
-          basis: fill(copy.reportBasis, {
-            trips: FIT_SUMMARY.trips.toLocaleString(getLocaleTag(locale)),
-            vehicles: FIT_SUMMARY.vehicles,
-            from: FIT_SUMMARY.from,
-            to: FIT_SUMMARY.to,
-            error: accuracy.error,
-          }),
+            estimate.source.kind === "tato"
+              ? estimate.source.ownMonths > 0
+                ? fill(copy.reportEvidenceDirect, { months: estimate.source.ownMonths })
+                : copy.reportEvidenceSegment
+              : estimate.source.kind === "tato-segment"
+                ? copy.reportEvidenceSegment
+                : (evidence?.lines ?? []).join(" "),
+          basis:
+            estimate.source.kind === "tato" || estimate.source.kind === "tato-segment"
+              ? fill(copy.reportBasis, {
+                  trips: FIT_SUMMARY.trips.toLocaleString(getLocaleTag(locale)),
+                  vehicles: FIT_SUMMARY.vehicles,
+                  from: FIT_SUMMARY.from,
+                  to: FIT_SUMMARY.to,
+                  error: accuracy.error,
+                })
+              : fill(copy.reportBasisTuro, {
+                  city: cityName(copy, estimate.market),
+                  fetched: TURO_SOURCE.fetched,
+                  uplift: TATO_UPLIFT,
+                }),
           assumptionsTitle: copy.assumptionsTitle,
           assumptions: [copy.assumption1, copy.assumption2, copy.assumption3, copy.assumption4],
           generatedAt: fill(copy.reportGeneratedAt, {
@@ -219,7 +319,25 @@ export function RentalEstimateTool({
     <div className="space-y-5">
       {/* ---------- picker ---------- */}
       <div className="rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[0_1px_2px_rgba(17,19,24,0.04)] sm:p-5">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className={labelClass} htmlFor="re-city">
+              {copy.cityLabel}
+            </label>
+            <select
+              id="re-city"
+              className={selectClass}
+              value={market}
+              onChange={(event) => setMarket(event.target.value)}
+            >
+              {MARKETS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {cityName(copy, item.id)}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div>
             <label className={labelClass} htmlFor="re-make">
               {copy.makeLabel}
@@ -253,7 +371,7 @@ export function RentalEstimateTool({
               disabled={!make}
               onChange={(event) => {
                 setModel(event.target.value);
-                const next = eligibleYears(make, event.target.value, thisYear);
+                const next = listAllYears(make, event.target.value, thisYear);
                 if (year && !next.includes(Number(year))) setYear("");
               }}
             >
@@ -294,9 +412,18 @@ export function RentalEstimateTool({
 
       {!estimate ? (
         <div className="rounded-[var(--radius-card)] border border-dashed border-[var(--line-strong)] bg-[var(--surface-muted)] px-6 py-14 text-center">
-          <p className="text-base font-semibold text-[var(--ink)]">{copy.emptyTitle}</p>
+          <p className="text-base font-semibold text-[var(--ink)]">
+            {chosen
+              ? fill(copy.noDataTitle, { city: cityName(copy, market) })
+              : copy.emptyTitle}
+          </p>
           <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[var(--ink-soft)]">
-            {copy.emptyCopy}
+            {chosen
+              ? fill(copy.noDataCopy, {
+                  city: cityName(copy, market),
+                  model: `${make} ${model}`,
+                })
+              : copy.emptyCopy}
           </p>
         </div>
       ) : (
@@ -496,7 +623,12 @@ export function RentalEstimateTool({
           </div>
 
           {/* ---------- stats ---------- */}
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            className={cn(
+              "grid gap-3 sm:grid-cols-2",
+              estimate.value === null ? "lg:grid-cols-3" : "lg:grid-cols-4",
+            )}
+          >
             <Stat
               label={copy.statPeak}
               value={formatCurrencyCompact(estimate.peak.gross, locale)}
@@ -519,35 +651,25 @@ export function RentalEstimateTool({
                 locale,
               )} · ${copy.netLabel}`}
             />
-            <Stat
-              label={copy.statValue}
-              value={formatCurrencyCompact(estimate.value, locale)}
-              foot={`${estimate.year} ${estimate.make} ${estimate.model}`}
-            />
+            {estimate.value !== null ? (
+              <Stat
+                label={copy.statValue}
+                value={formatCurrencyCompact(estimate.value, locale)}
+                foot={`${estimate.year} ${estimate.make} ${estimate.model}`}
+              />
+            ) : null}
           </div>
 
           {/* ---------- evidence ---------- */}
           <div className="rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface-muted)] p-4 sm:p-5">
-            <p className="text-[13px] font-semibold text-[var(--ink)]">
-              {estimate.evidence.kind === "direct"
-                ? copy.evidenceDirectTitle
-                : copy.evidenceSegmentTitle}
-            </p>
-            <p className="mt-1.5 text-[13px] leading-6 text-[var(--ink-soft)]">
-              {estimate.evidence.kind === "direct"
-                ? fill(copy.evidenceDirect, {
-                    months: estimate.evidence.vehicleMonths,
-                    model: `${estimate.make} ${estimate.model}`,
-                  })
-                : fill(copy.evidenceSegment, {
-                    model: `${estimate.make} ${estimate.model}`,
-                    within: accuracy.within,
-                  })}
-            </p>
-            {estimate.evidence.extrapolated ? (
-              <p className="mt-2 text-[13px] leading-6 text-[var(--warn-fg)]">
-                {copy.evidenceExtrapolated}
+            <p className="text-[13px] font-semibold text-[var(--ink)]">{evidence?.title}</p>
+            {evidence?.lines.map((line) => (
+              <p key={line} className="mt-1.5 text-[13px] leading-6 text-[var(--ink-soft)]">
+                {line}
               </p>
+            ))}
+            {evidence?.warn ? (
+              <p className="mt-2 text-[13px] leading-6 text-[var(--warn-fg)]">{evidence.warn}</p>
             ) : null}
           </div>
 
@@ -601,6 +723,14 @@ export function RentalEstimateTool({
                   [copy.methodPoint2Title, copy.methodPoint2],
                   [copy.methodPoint3Title, copy.methodPoint3],
                   [copy.methodPoint4Title, fill(copy.methodPoint4, accuracy)],
+                  [
+                    copy.methodPoint5Title,
+                    fill(copy.methodPoint5, {
+                      min: MIN_OWN_MONTHS,
+                      fetched: TURO_SOURCE.fetched,
+                      uplift: TATO_UPLIFT,
+                    }),
+                  ],
                 ] as const
               ).map(([title, body]) => (
                 <div key={title}>

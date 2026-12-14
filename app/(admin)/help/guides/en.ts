@@ -401,9 +401,10 @@ export const guides: Guide[] = [
         heading: "Rent estimate",
         shot: "roi-estimate",
         steps: [
+          "Choose the city (Vancouver to start). In Vancouver, models we run are estimated from our own trips; other models, and every other city, from Turo's own figures for that city.",
           "Choose the brand.",
           "Choose the model.",
-          "Choose the year; the daily rate and monthly income it would earn with you are estimated below.",
+          "Choose the year; the monthly income it would earn is estimated below, with where the figures come from.",
           "The method button shows how the estimate is made.",
           "Once a car is chosen, drag the TATO management share and enter the monthly parking fee charged to the owner; what the owner keeps is worked out again.",
         ],

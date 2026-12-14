@@ -8,18 +8,119 @@ Both are tabs of `/vehicle-roi`, whose first tab is the fleet itself:
 what each car we run has actually earned. The old `/rental-estimate`
 and `/investment-ranking` paths redirect to their tabs.
 
-Everything runs client-side off two JSON files. No database query, no
-network call to Turo — so the page has nothing to wait on, and it cannot
-break when Turo changes their site.
+Everything runs client-side off JSON files in this folder. No database
+query, no network call to Turo — so the page has nothing to wait on, and
+it cannot break when Turo changes their site.
 
 | File | What it is | Maintained by |
 | --- | --- | --- |
 | `model.json` | Fitted coefficients, seasonal curves, per-model adjustments | `scripts/build-rental-estimate-model.ts` |
+| `turo/carculator-ca-<date>.json` | Raw snapshot of Turo's Carculator data for Canada, as fetched | by hand (see below) |
+| `turo-market.json` | Compact copy of it that the page imports | `scripts/build-turo-market.ts` |
+| `market.ts` | `estimateForMarket()` — chooses TATO or Turo per car and city | by hand |
 | `catalog.json` | 360 Canadian-market models → body segment + base MSRP (2024 CAD) | by hand |
 | `index.ts` | `estimateVehicle()` — puts them back together | by hand |
 | `report-canvas.ts` | Draws the one-page PDF report | by hand |
 | `costs.ts` | Running-cost and reliability assumptions | by hand |
 | `roi.ts` | `rankVehicles()` — which car is worth buying | by hand |
+
+## Two sources, and which one wins
+
+Since 2026-12-14 (Kevin's call) the estimate page has a city picker and
+draws on two sources:
+
+1. **Our own trips** — the model described below, Vancouver only.
+2. **Turo's Carculator** (<https://turo.com/ca/en/car-rental/canada/carculator>),
+   twelve Canadian cities.
+
+`market.ts` decides, per car and city:
+
+| Car | City | Source |
+| --- | --- | --- |
+| A model we have run for **≥ 10 vehicle-months** | Vancouver | Our own model |
+| Any other model Turo has figures for | Vancouver | Turo |
+| Any model | Any other city | Turo |
+| Turo has nothing, model is in our catalogue | Vancouver | Our own model |
+| Turo has nothing | Other cities | No estimate — the page says so |
+
+**Why 10 months.** The per-model adjustment is shrunk toward neutral with a
+prior of 10 vehicle-months, so at 10 our own history carries half the
+weight and below that it is mostly the generic value curve, not our data.
+The constant is `MIN_OWN_MONTHS` in `market.ts`.
+
+**What Turo's data is.** The Carculator page embeds an iframe
+(`resources.turo.com/web-iframes-components/carculator/`) that loads one
+static JSON for the whole country — no crawling. Its numbers are **host
+earnings per booked day** (CAD) by city and make/model/year, from
+2025-08-01 to 2026-08-31, cells with at least five active cars; plus the
+days a car of each body type was booked per month in each city in 2025.
+
+**Host earnings, the same quantity as ours.** Turo calls them "earnings"
+on its host-side tools: what the host is paid, after Turo's cut. Our
+model is fitted on the "Total earnings" column of Turo's trip-earnings
+export, which is the same thing. Checked against the cars we have run
+for at least 10 vehicle-months: our figures sit a median 17% above Turo's
+(IQR +1% to +36%; 416 Vancouver model-years) — the gap a professionally run, dynamically priced fleet
+should show over the average host, and far less than the 25–40% a guest
+price would add on top. Guest totals would put Turo above us, not below.
+
+**TATO uplift ×1.17 (Kevin, 2026-12-14).** Because Turo's figure is the
+average host and ours runs higher on the same cars, every Turo-sourced
+estimate on the page is multiplied by `TATO_UPLIFT` = 1.17 in `market.ts`
+— the median TATO/Turo ratio above — and the page and PDF say so. Our
+own history is never multiplied. `turoAnnual()` returns Turo's raw
+figure; the comparison CSV carries both (`turo_annual`,
+`turo_annual_uplifted`) and what the page shows (`page_annual`). If the
+ratio moves on a data refresh, update the constant with it.
+
+**Annual = per booked day × days booked per month × 12** (before the uplift). Turo's own page
+multiplies by a slider that starts at a hard-coded **21 days**; that is a
+default, not data, and overstates most cars by 30–50%. We use the
+measured days for the car's body type in that city (Vancouver: 13–16).
+A body type the city has no days figure for gets no Turo estimate at
+all rather than another body type's days. The body type is the model
+year's own: Turo reclassifies some cars between years.
+
+**Noise.** A single model-year cell can rest on five cars, and some are
+plainly off (2024 Highlander at $18 a booked day beside 2022 at $61). The
+per-day figure is the median of the model's cells within two model years
+either side. With no row for the model, Turo's average for the body type
+and year in that city is used, and the page says so.
+
+**Seasons are Vancouver's.** Turo publishes no monthly split, so Turo's
+annual figure is spread over our own fitted seasonal curve for the car's
+body family. For other cities the page warns that their season may
+differ.
+
+**Names.** Turo and the catalogue spell some cars differently. Case,
+space and hyphen differences are folded automatically; true renames
+(Kona EV → Kona Electric, CLA-Class → CLA, Countryman → Cooper
+Countryman, …) are listed in `ALIASES` in the build script. Trims and
+powertrains Turo lists separately (Civic Si, RAV4 Plug-In Hybrid) stay
+separate.
+
+**Models we do not catalogue.** Turo lists about 240 models `catalog.json`
+lacks; they are pickable, priced from Turo, and shown without a value
+estimate (there is no MSRP to depreciate).
+
+**The rental site is untouched.** `daily-rate.ts`, which the rental site
+quotes from, calls `estimateVehicle()`; `market.ts` sits beside it and
+nothing it does reaches the site. The ranking page also still uses our
+model alone — moving it onto this rule is a later step.
+
+**The comparison** of every Vancouver model-year both sides price is in
+`docs/rental-estimate-turo-<date>.csv` (and a summary `.md`): our figure,
+Turo's raw cell and the smoothed figure used, the difference, which one
+the page uses and why.
+
+### Refreshing Turo's data
+
+1. Open the Carculator page; in the network tab find
+   `…/web-iframes-components/_next/static/media/carculator_ca.<hash>.json`.
+   The hash changes when Turo republishes.
+2. Save it as `lib/rental-estimate/turo/carculator-ca-<YYYY-MM-DD>.json`.
+3. `npx tsx scripts/build-turo-market.ts lib/rental-estimate/turo/carculator-ca-<YYYY-MM-DD>.json`
+   rewrites `turo-market.json` and the comparison in `docs/`.
 
 ## What it's built from
 

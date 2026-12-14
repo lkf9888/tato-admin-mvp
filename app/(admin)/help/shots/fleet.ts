@@ -124,7 +124,8 @@ export const fleetShots: Shot[] = [
       { step: 1, target: { css: "main select", nth: 0 } },
       { step: 2, target: { css: "main select", nth: 1 } },
       { step: 3, target: { css: "main select", nth: 2 } },
-      { step: 4, target: { role: "button", name: { zh: "预估方法", en: "method" } } },
+      { step: 4, target: { css: "main select", nth: 3 } },
+      { step: 5, target: { role: "button", name: { zh: "预估方法", en: "method" } } },
     ],
   },
   {

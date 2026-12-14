@@ -3,6 +3,9 @@
 
 export const investmentRankingMessages = {
     investmentRanking: {
+      cityLabel: "城市",
+      cityHintHome: "運營滿 10 個「車-月」的車型用我們自己的資料，其餘用 Turo 資料。",
+      cityHintAway: "用 Turo 公佈的當地資料，並按 TATO 託管加成。",
       budgetLabel: "預算",
       budgetHint: "用於計算「可買台數」和「預算總回報」。",
       perspectiveLabel: "算誰的回報",
@@ -56,9 +59,16 @@ export const investmentRankingMessages = {
       detailPriceReset: "改用模型估值",
       detailEvidenceDirect: "這款車我們在運營：{months} 個「車-月」實際資料。",
       detailEvidenceSegment: "我們沒運營過這款車，由同類車型推算。",
+      detailEvidenceTuroModel:
+        "收入來自 Turo 公佈的這款車（{years} 年款）資料：每個出租日 {perDay}，當地{body}每月約租出 {days} 天，並按 TATO 託管加成 ×{uplift}。",
+      detailEvidenceTuroCategory:
+        "Turo 沒有這款車在當地的資料，收入用當地 {years} 年款{body}的平均值：每個出租日 {perDay}，每月約租出 {days} 天，並按 TATO 託管加成 ×{uplift}。",
+      detailEvidenceThinOwn: "我們只運營過 {months} 個「車-月」，資料不夠，以 Turo 為準。",
+      turoBadge: "Turo",
+      turoBadgeTitle: "收入來自 Turo 當地資料 × TATO 託管加成",
 
       summaryScored:
-        "已評分 {scored} 個「車型+年份」組合。{positive} 個期望回報為正，其中 {robust} 個在最壞情況下仍為正。",
+        "{city}：已評分 {scored} 個「車型+年份」組合。{positive} 個期望回報為正，其中 {robust} 個在最壞情況下仍為正。",
       emptyTitle: "沒有符合篩選條件的車型",
       emptyCopy: "放寬車價區間或提高預算。",
       searchPlaceholder: "搜尋品牌、車型或年份",
@@ -67,6 +77,10 @@ export const investmentRankingMessages = {
       searchEmpty: "當前篩選條件下沒有匹配「{query}」的車型年份。",
 
       cautionTitle: "看排名之前，先看這幾條",
+      cautionSource:
+        "收入和租金預估頁同一套規則：溫哥華運營滿 {min} 個「車-月」的車型用我們自己的歷史資料；其餘車型和其他城市用 Turo 公佈的資料（{fetched} 抓取）× {uplift}——我們託管的車比 Turo 城市平均多賺這麼多。年收入 = 每個出租日收入 × Turo 實測的當地同類車身每月出租天數 × 12。",
+      cautionTuroOnly:
+        "沒有車價資料的車型不參與排名——車價和運營成本都來自我們的車型目錄。這些車型的收入仍可在「租金預估」裡檢視。",
       caution1:
         "車價是模型推算的，不是真實報價。它是所有數字的分母——買車前務必核對實際成交價。",
       caution2:

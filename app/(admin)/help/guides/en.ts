@@ -413,6 +413,7 @@ export const guides: Guide[] = [
         heading: "Which car to buy",
         shot: "roi-ranking",
         steps: [
+          "Choose the city (Vancouver by default). Revenue follows the rent estimate: our own history for Vancouver models we have run for 10+ vehicle-months, Turo's local figures raised for TATO management for everything else — rows marked Turo.",
           "Choose the arrangement: TATO buys the car, or an owner partners with us.",
           "Choose what to rank by: total ROI, cash yield, annual net cash and more.",
           "Enter the lowest and highest price in your budget.",

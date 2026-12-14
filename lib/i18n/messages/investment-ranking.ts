@@ -6,6 +6,9 @@
 export const investmentRankingMessages = {
   en: {
     investmentRanking: {
+      cityLabel: "City",
+      cityHintHome: "Our own history for models we have run 10+ months; Turo's figures for the rest.",
+      cityHintAway: "Turo's figures for this city, raised for TATO management.",
       budgetLabel: "Budget",
       budgetHint: "Used for the “how many” and total-return columns.",
       perspectiveLabel: "Whose return",
@@ -59,9 +62,16 @@ export const investmentRankingMessages = {
       detailPriceReset: "Use modelled price",
       detailEvidenceDirect: "We have run this model: {months} months of history.",
       detailEvidenceSegment: "No history for this model; estimated from comparable cars.",
+      detailEvidenceTuroModel:
+        "Revenue from Turo's figures for this model ({years}): {perDay} a booked day, about {days} days a month for a {body}, raised ×{uplift} for TATO management.",
+      detailEvidenceTuroCategory:
+        "Turo has no figure for this model here, so revenue uses its average for a {years} {body}: {perDay} a booked day, about {days} days a month, raised ×{uplift} for TATO management.",
+      detailEvidenceThinOwn: "We have run it only {months} months — not enough to outweigh Turo.",
+      turoBadge: "Turo",
+      turoBadgeTitle: "Revenue from Turo's city figures × the TATO uplift",
 
       summaryScored:
-        "{scored} model-years scored. {positive} return a profit as expected; {robust} still do in the worst case.",
+        "{city}: {scored} model-years scored. {positive} return a profit as expected; {robust} still do in the worst case.",
       emptyTitle: "Nothing matches those filters",
       emptyCopy: "Widen the price range or raise the budget.",
       searchPlaceholder: "Search make, model or year",
@@ -70,6 +80,10 @@ export const investmentRankingMessages = {
       searchEmpty: "No model-year matches “{query}” within the current filters.",
 
       cautionTitle: "Read this before acting on the ranking",
+      cautionSource:
+        "Revenue follows the rent estimate: in Vancouver, a model we have run for {min}+ months uses our own history; every other model, and every other city, uses Turo's published figures (fetched {fetched}) × {uplift} — our cars earn that much more than Turo's city average. Annual revenue = earnings per booked day × the days Turo measured a car of that body type is booked in the city × 12.",
+      cautionTuroOnly:
+        "Models we have no purchase price for are not ranked — price and running costs come from our catalogue. The rent estimate still shows their income.",
       caution1:
         "Purchase prices are modelled, not quoted. They are the denominator of every number here — check a real price before buying.",
       caution2:
@@ -82,6 +96,9 @@ export const investmentRankingMessages = {
   },
   zh: {
     investmentRanking: {
+      cityLabel: "城市",
+      cityHintHome: "运营满 10 个「车-月」的车型用我们自己的数据，其余用 Turo 数据。",
+      cityHintAway: "用 Turo 公布的当地数据，并按 TATO 托管加成。",
       budgetLabel: "预算",
       budgetHint: "用于计算「可买台数」和「预算总回报」。",
       perspectiveLabel: "算谁的回报",
@@ -135,9 +152,16 @@ export const investmentRankingMessages = {
       detailPriceReset: "改用模型估值",
       detailEvidenceDirect: "这款车我们在运营：{months} 个「车-月」实际数据。",
       detailEvidenceSegment: "我们没运营过这款车，由同类车型推算。",
+      detailEvidenceTuroModel:
+        "收入来自 Turo 公布的这款车（{years} 年款）数据：每个出租日 {perDay}，当地{body}每月约租出 {days} 天，并按 TATO 托管加成 ×{uplift}。",
+      detailEvidenceTuroCategory:
+        "Turo 没有这款车在当地的数据，收入用当地 {years} 年款{body}的平均值：每个出租日 {perDay}，每月约租出 {days} 天，并按 TATO 托管加成 ×{uplift}。",
+      detailEvidenceThinOwn: "我们只运营过 {months} 个「车-月」，数据不够，以 Turo 为准。",
+      turoBadge: "Turo",
+      turoBadgeTitle: "收入来自 Turo 当地数据 × TATO 托管加成",
 
       summaryScored:
-        "已评分 {scored} 个「车型+年份」组合。{positive} 个期望回报为正，其中 {robust} 个在最坏情况下仍为正。",
+        "{city}：已评分 {scored} 个「车型+年份」组合。{positive} 个期望回报为正，其中 {robust} 个在最坏情况下仍为正。",
       emptyTitle: "没有符合筛选条件的车型",
       emptyCopy: "放宽车价区间或提高预算。",
       searchPlaceholder: "搜索品牌、车型或年份",
@@ -146,6 +170,10 @@ export const investmentRankingMessages = {
       searchEmpty: "当前筛选条件下没有匹配「{query}」的车型年份。",
 
       cautionTitle: "看排名之前，先看这几条",
+      cautionSource:
+        "收入和租金预估页同一套规则：温哥华运营满 {min} 个「车-月」的车型用我们自己的历史数据；其余车型和其他城市用 Turo 公布的数据（{fetched} 抓取）× {uplift}——我们托管的车比 Turo 城市平均多赚这么多。年收入 = 每个出租日收入 × Turo 实测的当地同类车身每月出租天数 × 12。",
+      cautionTuroOnly:
+        "没有车价数据的车型不参与排名——车价和运营成本都来自我们的车型目录。这些车型的收入仍可在「租金预估」里查看。",
       caution1:
         "车价是模型推算的，不是真实报价。它是所有数字的分母——买车前务必核对实际成交价。",
       caution2:

@@ -105,8 +105,8 @@ estimate (there is no MSRP to depreciate).
 
 **The rental site is untouched.** `daily-rate.ts`, which the rental site
 quotes from, calls `estimateVehicle()`; `market.ts` sits beside it and
-nothing it does reaches the site. The ranking page also still uses our
-model alone — moving it onto this rule is a later step.
+nothing it does reaches the site. The ranking page takes its revenue
+from the same `estimateForMarket()` (v1.98.1) — see below.
 
 **The comparison** of every Vancouver model-year both sides price is in
 `docs/rental-estimate-turo-<date>.csv` (and a summary `.md`): our figure,
@@ -234,9 +234,20 @@ net cash = revenue − maintenance − repairs − fixed costs
 total    = net cash − depreciation
 ```
 
-Two inputs come from our own data. Revenue is the fitted income model.
+**Revenue is the rent estimate's, city by city** (Kevin, 2026-12-14):
+`analyseVehicle()` calls `estimateForMarket()` for the chosen city, so a
+Vancouver model with 10+ vehicle-months of our own runs on our history
+and everything else — every other city included — on Turo's figure ×
+`TATO_UPLIFT`. Rows on Turo carry a "Turo" tag. Only catalogued models
+are ranked: price, depreciation and every running cost come from
+`catalog.json`, so a Turo-only model has nothing to divide by (the
+estimate page still shows its income). A catalogued model Turo has no
+figure for in a city other than Vancouver drops out of that city's list.
+
 Distance is measured: across 9.24 million kilometres of completed trips
-a car covers ~115 km per rented day, and rented days are divided out of
+a car covers ~115 km per rented day. On a Turo-sourced row the rented
+days are Turo's own count for the body type in that city
+(`daysPerMonth × 12`). On our own model they are divided out of
 predicted revenue at a fitted $/day curve, so a car that earns more
 necessarily drives more and wears out faster. Median utilisation across
 the fleet is 55%, about 200 days a year, and annual distance lands

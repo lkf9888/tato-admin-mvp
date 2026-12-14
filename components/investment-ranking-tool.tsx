@@ -5,6 +5,13 @@ import { useMemo, useState } from "react";
 import { getLocaleTag, type Locale, type Messages } from "@/lib/i18n";
 import { DEFAULT_FIXED_COSTS } from "@/lib/rental-estimate/costs";
 import {
+  DEFAULT_MARKET,
+  MARKETS,
+  MIN_OWN_MONTHS,
+  TATO_UPLIFT,
+  TURO_SOURCE,
+} from "@/lib/rental-estimate/market";
+import {
   overrideKey,
   rankVehicles,
   type FixedCosts,
@@ -23,12 +30,19 @@ const ROW_LIMIT = 40;
 /** A search is a question about specific cars, so it shows more of them. */
 const SEARCH_LIMIT = 100;
 
+type CityNames = Messages["rentalEstimate"]["cityNames"];
+type BodyNames = Messages["rentalEstimate"]["bodyNames"];
+
 export function InvestmentRankingTool({
   locale,
   copy,
+  cityNames,
+  bodyNames,
 }: {
   locale: Locale;
   copy: Messages["investmentRanking"];
+  cityNames: CityNames;
+  bodyNames: BodyNames;
 }) {
   const now = useMemo(() => new Date().getFullYear(), []);
   const money = (value: number) => formatCurrencyCompact(value, locale);
@@ -36,6 +50,8 @@ export function InvestmentRankingTool({
   // would claim precision the model does not have.
   const percent = (value: number) => `${Math.round(value * 100)}%`;
 
+  const [market, setMarket] = useState(DEFAULT_MARKET);
+  const cityName = (id: string) => (cityNames as Record<string, string>)[id] ?? id;
   const [budget, setBudget] = useState(60000);
   const [ownerView, setOwnerView] = useState(false);
   const [commission, setCommission] = useState(30);
@@ -56,6 +72,7 @@ export function InvestmentRankingTool({
   // is a second memo over this one rather than part of it.
   const ranking = useMemo(() => {
     const all = rankVehicles({
+      market,
       now,
       commission: effectiveCommission,
       fixed,
@@ -73,7 +90,7 @@ export function InvestmentRankingTool({
       positive: all.filter((r) => r.totalReturn > 0).length,
       robust: all.filter((r) => r.scenarios.worst.totalReturn > 0).length,
     };
-  }, [now, effectiveCommission, fixed, budget, sortBy, overrides, minPrice, maxPrice]);
+  }, [market, now, effectiveCommission, fixed, budget, sortBy, overrides, minPrice, maxPrice]);
 
   const { scored, positive, robust } = ranking;
   const tokens = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
@@ -116,7 +133,28 @@ export function InvestmentRankingTool({
     <div className="space-y-3">
       {/* ---------- controls ---------- */}
       <div className={cn(card, "p-4 sm:p-5")}>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div>
+            <label className={labelClass} htmlFor="ir-city">
+              {copy.cityLabel}
+            </label>
+            <select
+              id="ir-city"
+              className={inputClass}
+              value={market}
+              onChange={(event) => setMarket(event.target.value)}
+            >
+              {MARKETS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {cityName(item.id)}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] leading-4 text-[var(--ink-soft)]">
+              {market === DEFAULT_MARKET ? copy.cityHintHome : copy.cityHintAway}
+            </p>
+          </div>
+
           <div>
             <label className={labelClass} htmlFor="ir-budget">
               {copy.budgetLabel}
@@ -269,6 +307,7 @@ export function InvestmentRankingTool({
 
       <p className="px-1 text-[12px] leading-5 text-[var(--ink-soft)] tabular-nums">
         {fill(copy.summaryScored, {
+          city: cityName(market),
           scored: scored.toLocaleString(getLocaleTag(locale)),
           positive: positive.toLocaleString(getLocaleTag(locale)),
           robust: robust.toLocaleString(getLocaleTag(locale)),
@@ -356,6 +395,7 @@ export function InvestmentRankingTool({
                       percent={percent}
                       locale={locale}
                       ownerView={ownerView}
+                      bodyNames={bodyNames}
                       override={overrides[key]}
                       onOverride={(value) =>
                         setOverrides((current) => {
@@ -378,7 +418,18 @@ export function InvestmentRankingTool({
       <div className="rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface-muted)] p-4 sm:p-5">
         <p className="text-[13px] font-semibold text-[var(--ink)]">{copy.cautionTitle}</p>
         <ul className="mt-2 space-y-1.5">
-          {[copy.caution1, copy.caution2, copy.caution3, copy.caution4].map((item) => (
+          {[
+            fill(copy.cautionSource, {
+              min: MIN_OWN_MONTHS,
+              uplift: TATO_UPLIFT,
+              fetched: TURO_SOURCE.fetched,
+            }),
+            copy.cautionTuroOnly,
+            copy.caution1,
+            copy.caution2,
+            copy.caution3,
+            copy.caution4,
+          ].map((item) => (
             <li key={item} className="flex gap-2 text-[12px] leading-5 text-[var(--ink-soft)]">
               <span aria-hidden className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[var(--line-strong)]" />
               {item}
@@ -400,6 +451,7 @@ function RankRow({
   percent,
   locale,
   ownerView,
+  bodyNames,
   override,
   onOverride,
 }: {
@@ -412,6 +464,7 @@ function RankRow({
   percent: (value: number) => string;
   locale: Locale;
   ownerView: boolean;
+  bodyNames: BodyNames;
   override?: number;
   onOverride: (value: number | null) => void;
 }) {
@@ -445,6 +498,14 @@ function RankRow({
           <span className="font-medium text-[var(--ink)]">
             {row.year} {row.make} {row.model}
           </span>
+          {row.source.kind === "turo-model" || row.source.kind === "turo-category" ? (
+            <span
+              title={copy.turoBadgeTitle}
+              className="ml-2 rounded-[var(--radius-pill)] bg-[var(--surface-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-soft)]"
+            >
+              {copy.turoBadge}
+            </span>
+          ) : null}
           {row.priceIsOverride ? (
             <span className="ml-2 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--brand)]">
               ✎
@@ -554,9 +615,7 @@ function RankRow({
                 </dl>
 
                 <p className="text-[12px] leading-5 text-[var(--ink-soft)]">
-                  {row.evidence.kind === "direct"
-                    ? fill(copy.detailEvidenceDirect, { months: row.evidence.vehicleMonths })
-                    : copy.detailEvidenceSegment}
+                  {describeSource(row, copy, bodyNames, money)}
                 </p>
               </div>
             </div>
@@ -565,4 +624,39 @@ function RankRow({
       ) : null}
     </>
   );
+}
+
+/** One line on where a row's revenue came from — the estimate page's rule. */
+function describeSource(
+  row: RankedVehicle,
+  copy: Messages["investmentRanking"],
+  bodyNames: BodyNames,
+  money: (value: number) => string,
+) {
+  const source = row.source;
+  if (source.kind === "tato") {
+    return fill(copy.detailEvidenceDirect, { months: source.ownMonths });
+  }
+  if (source.kind === "tato-segment") return copy.detailEvidenceSegment;
+  const body = (bodyNames as Record<string, string>)[source.body] ?? source.body;
+  const values = {
+    perDay: money(source.perDay),
+    days: Math.round(source.daysPerMonth),
+    body,
+    uplift: TATO_UPLIFT,
+    years:
+      source.kind === "turo-model"
+        ? source.fromYear === source.toYear
+          ? String(source.fromYear)
+          : `${source.fromYear}–${source.toYear}`
+        : String(source.turoYear),
+  };
+  const line = fill(
+    source.kind === "turo-model" ? copy.detailEvidenceTuroModel : copy.detailEvidenceTuroCategory,
+    values,
+  );
+  // Only in Vancouver is thin history the reason for Turo; elsewhere it is the city.
+  return source.ownMonths > 0 && row.market === DEFAULT_MARKET
+    ? `${line} ${fill(copy.detailEvidenceThinOwn, { months: source.ownMonths })}`
+    : line;
 }

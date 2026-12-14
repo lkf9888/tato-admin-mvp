@@ -132,10 +132,11 @@ export const fleetShots: Shot[] = [
     id: "roi-ranking",
     path: "/vehicle-roi/ranking",
     marks: [
-      { step: 1, target: { role: "button", name: { zh: "TATO 自己买车", en: "TATO buys the car" } } },
-      { step: 2, target: { css: "main select", nth: 0 } },
-      { step: 3, target: { css: 'main input[type="number"]', nth: 1 } },
-      { step: 4, target: { role: "button", name: { zh: "成本假设", en: "Cost assumptions" } } },
+      { step: 1, target: { css: "main select", nth: 0 } },
+      { step: 2, target: { role: "button", name: { zh: "TATO 自己买车", en: "TATO buys the car" } } },
+      { step: 3, target: { css: "main select", nth: 1 } },
+      { step: 4, target: { css: 'main input[type="number"]', nth: 1 } },
+      { step: 5, target: { role: "button", name: { zh: "成本假设", en: "Cost assumptions" } } },
     ],
   },
   {

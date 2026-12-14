@@ -1,5 +1,11 @@
 /**
- * Which car is worth buying — the ranking behind /investment-ranking.
+ * Which car is worth buying — the ranking behind /vehicle-roi/ranking.
+ *
+ * Revenue is the estimate page's (`estimateForMarket` in market.ts), city
+ * by city: our own history for a Vancouver model with at least
+ * MIN_OWN_MONTHS of it, Turo's figure × TATO_UPLIFT otherwise. Only
+ * catalogued models are ranked, because price and every cost below come
+ * from the catalogue.
  *
  * The estimator answers "what would this car earn". This answers the
  * harder question: given a fixed amount of money, which car and which
@@ -42,7 +48,6 @@ import {
   SCENARIO,
 } from "./costs";
 import {
-  estimateVehicle,
   estimateVehicleValue,
   getCatalogEntry,
   listMakes,
@@ -50,6 +55,7 @@ import {
   eligibleYears,
   type Segment,
 } from "./index";
+import { DEFAULT_MARKET, estimateForMarket, type EstimateSource } from "./market";
 
 export type FixedCosts = {
   insurance: number;
@@ -58,6 +64,12 @@ export type FixedCosts = {
 };
 
 export type RoiInputs = {
+  /**
+   * Turo market id (see `MARKETS`). Revenue follows the estimate page's
+   * rule: our own history for a Vancouver model we have run long enough,
+   * Turo's city figure × TATO_UPLIFT for everything else.
+   */
+  market?: string;
   /** Model year under consideration. */
   year: number;
   make: string;
@@ -93,6 +105,7 @@ export type RoiResult = {
   /** Purchase price used, CAD — the override when one was given. */
   price: number;
   priceIsOverride: boolean;
+  market: string;
   /** Gross Turo revenue before the commission split. */
   grossRevenue: number;
   /** Revenue actually retained, after commission. */
@@ -111,7 +124,8 @@ export type RoiResult = {
   /** Years to return the purchase price from net cash. Infinity if never. */
   paybackYears: number;
   scenarios: { worst: RoiScenario; expected: RoiScenario; best: RoiScenario };
-  evidence: { kind: "direct" | "segment"; vehicleMonths: number };
+  /** Where the revenue came from — the estimate page's source, as is. */
+  source: EstimateSource;
 };
 
 function scenario(
@@ -135,21 +149,27 @@ function scenario(
 }
 
 export function analyseVehicle(inputs: RoiInputs): RoiResult | null {
+  // Costs (maintenance, repairs, depreciation) and the modelled price all
+  // come from the catalogue, so a Turo-only model cannot be ranked: the
+  // estimate page shows its income, and that is all we can say about it.
   const entry = getCatalogEntry(inputs.make, inputs.model);
   if (!entry) return null;
 
-  const estimate = estimateVehicle({
-    make: inputs.make,
-    model: inputs.model,
+  const market = inputs.market ?? DEFAULT_MARKET;
+  const estimate = estimateForMarket({
+    market,
+    make: entry.make,
+    model: entry.model,
     year: inputs.year,
     startYear: inputs.now,
     startMonth: 1,
     now: inputs.now,
   });
-  if (!estimate) return null;
+  if (!estimate || estimate.value == null) return null;
+  const value = estimate.value;
 
   const age = Math.max(0, inputs.now - inputs.year);
-  const price = inputs.priceOverride ?? estimate.value;
+  const price = inputs.priceOverride ?? value;
   // A car being given away is not an investment signal, it is a division
   // by something close to zero.
   if (!Number.isFinite(price) || price < 1500) return null;
@@ -160,10 +180,16 @@ export function analyseVehicle(inputs: RoiInputs): RoiResult | null {
   // Distance follows from how often the income model expects it to rent,
   // so a car that earns more also wears out more.
   const kmPerDay = KM_PER_RENTED_DAY[entry.seg] ?? 115;
-  // Distance is driven by how much the car earns, not by what it cost,
-  // so the modelled value is the right input here even when the buyer
-  // paid something else for it.
-  const rentedDaysPerYear = estimateRentedDays(estimate.annualGross, estimate.value);
+  // Turo measured how many days a car of this body type is booked in the
+  // city, so a Turo-sourced figure uses that. Our own estimate has no day
+  // count of its own: there, distance is driven by how much the car earns
+  // (not by what it cost, so the modelled value is the right input even
+  // when the buyer paid something else for it).
+  const source = estimate.source;
+  const rentedDaysPerYear =
+    source.kind === "turo-model" || source.kind === "turo-category"
+      ? source.daysPerMonth * 12
+      : estimateRentedDays(estimate.annualGross, value);
   const annualKm = kmPerDay * rentedDaysPerYear;
 
   const maintenance =
@@ -206,6 +232,7 @@ export function analyseVehicle(inputs: RoiInputs): RoiResult | null {
     age,
     price,
     priceIsOverride: inputs.priceOverride != null,
+    market,
     grossRevenue,
     revenue,
     annualKm,
@@ -219,7 +246,7 @@ export function analyseVehicle(inputs: RoiInputs): RoiResult | null {
     totalRoi: expected.totalRoi,
     paybackYears: expected.netCash > 0 ? price / expected.netCash : Infinity,
     scenarios: { worst, expected, best },
-    evidence: { kind: estimate.evidence.kind, vehicleMonths: estimate.evidence.vehicleMonths },
+    source,
   };
 }
 
@@ -256,6 +283,8 @@ function estimateRentedDays(annualGross: number, value: number): number {
 }
 
 export type RankingOptions = {
+  /** Turo market id; defaults to Vancouver. */
+  market?: string;
   now: number;
   commission: number;
   fixed: FixedCosts;
@@ -306,6 +335,7 @@ export function rankVehicles(options: RankingOptions): RankedVehicle[] {
           make,
           model,
           year,
+          market: options.market,
           now: options.now,
           commission: options.commission,
           fixed: options.fixed,
@@ -359,6 +389,7 @@ export function rankYearsForModel(
         make,
         model,
         year,
+        market: options.market,
         now: options.now,
         commission: options.commission,
         fixed: options.fixed,

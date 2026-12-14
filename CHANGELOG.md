@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.98.1 - 2026-12-14
+
+### The purchase ranking earns what the rent estimate says, in any of the twelve cities
+
+Kevin, 12-14, on whether the ranking should follow v1.98.0's Turo/TATO rule: 「换」.
+
+- **Same revenue as /vehicle-roi/estimate.** `analyseVehicle()` (`lib/rental-estimate/roi.ts`) now takes its annual revenue from `estimateForMarket()`: in Vancouver a model with 10+ vehicle-months of our own history keeps it; everything else, and every other city, is Turo's earnings per booked day × the days Turo measured that body type booked in the city × 12 × 1.17. No second copy of the rule.
+- **City picker** on /vehicle-roi/ranking, Vancouver by default. Rows priced from Turo carry a "Turo" tag, and each row's detail says which figure it used.
+- **Distance on Turo rows** uses Turo's measured booked days, not the days divided out of revenue.
+- **Only catalogued models are ranked**: price, depreciation and running costs come from our catalogue, so Turo-only models (shown on the estimate page with income only) have nothing to divide by and are left out; the page says so. A catalogued model Turo has no figure for drops out of other cities' lists.
+- Help guide and screenshot updated for the city step. The rental site's prices are unchanged (`estimateVehicle`, `model.json`, `daily-rate` untouched).
+
 ## v1.98.0 - 2026-12-14
 
 ### The rent estimate covers twelve Canadian cities, from Turo's own figures where we have no history

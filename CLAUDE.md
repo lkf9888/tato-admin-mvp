@@ -109,6 +109,9 @@
 ### 其他
 
 - **开工前**看 `git log --oneline -20` 和 `git status`
+- **迁 Postgres 进行中（Kevin 2026-12-15 批准，方案 [`docs/postgres-迁移方案.md`](docs/postgres-迁移方案.md)，运营·底座负责）：**
+  12-17 起到切换完成，除运营·底座外不改 `prisma/schema.prisma`；文本搜索一律用 `lib/db-text.ts` 的 `textContains(q)`，不直接写 `{ contains: q }`；
+  唯一例外的 worktree：运营·底座的 `postgres-cutover` 分支（版本 B），切换当晚合并，别的会话不碰
 - **同一套计算只写一份。** 需要别处已有的公式就调用它，不要复制。副本会在别的会话改动原版时悄悄偏离
 - **别打断别的会话的 dev server。** 共用一个目录，也就共用一个 `.next`，三件事都会把正在跑的 dev server 弄坏：
   `pkill -f "next dev"`、`rm -rf .next`，以及 `npm run build`（它会覆盖同一个 `.next`）。

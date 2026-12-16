@@ -16,6 +16,7 @@ import {
 import { BOOKING_TIME_ZONE } from "@/lib/booking-time";
 import { getOrderFeeLines } from "@/lib/ledger-policy";
 import { resolveCleaningFee, resolveCommission } from "@/lib/owner-commission";
+import { isPostgres } from "@/lib/db-text";
 import { prisma } from "@/lib/prisma";
 import { matchCatalogVehicle } from "@/lib/rental-estimate/daily-rate";
 import { getOrderNetEarning, parseNumberValue } from "@/lib/utils";
@@ -28,7 +29,7 @@ import { getOrderNetEarning, parseNumberValue } from "@/lib/utils";
  * guest's name, phone, email or address, a plate, a VIN, a pickup or
  * return location, or anything about the owner but an id. The one
  * column that holds a mix -- `Order.sourceMetadata`, Turo's whole CSV
- * row including the guest's name -- is never selected: SQLite extracts
+ * row including the guest's name -- is never selected: the database extracts
  * just its `financials` object and the `Trip days` cell, so the rest of
  * the row never leaves the database.
  *
@@ -65,14 +66,27 @@ async function loadFinancials(workspaceId: string) {
   // Only the `financials` object and one cell of the raw row. Malformed
   // JSON would make json_extract throw for the whole query, hence the
   // json_valid guard.
-  const rows = await prisma.$queryRaw<FinancialRow[]>`
-    SELECT "id",
-      CASE WHEN json_valid("sourceMetadata") THEN json_extract("sourceMetadata", '$.financials') END AS "financials",
-      CASE WHEN json_valid("sourceMetadata") THEN json_extract("sourceMetadata", '$.rawRow."Trip days"') END AS "tripDays"
-    FROM "Order"
-    WHERE "workspaceId" = ${workspaceId}
-      AND "sourceMetadata" IS NOT NULL
-  `;
+  const rows = isPostgres()
+    ? // `IS JSON` (Postgres 16+) is the json_valid guard: a cast of
+      // malformed text would throw for the whole query. `json`, not
+      // `jsonb`: jsonb refuses a \u0000 escape anywhere in the row, even
+      // in a CSV cell this never reads, and would take the query down.
+      await prisma.$queryRaw<FinancialRow[]>`
+        SELECT "id",
+          CASE WHEN "sourceMetadata" IS JSON OBJECT THEN "sourceMetadata"::json ->> 'financials' END AS "financials",
+          CASE WHEN "sourceMetadata" IS JSON OBJECT THEN "sourceMetadata"::json #>> '{rawRow,Trip days}' END AS "tripDays"
+        FROM "Order"
+        WHERE "workspaceId" = ${workspaceId}
+          AND "sourceMetadata" IS NOT NULL
+      `
+    : await prisma.$queryRaw<FinancialRow[]>`
+        SELECT "id",
+          CASE WHEN json_valid("sourceMetadata") THEN json_extract("sourceMetadata", '$.financials') END AS "financials",
+          CASE WHEN json_valid("sourceMetadata") THEN json_extract("sourceMetadata", '$.rawRow."Trip days"') END AS "tripDays"
+        FROM "Order"
+        WHERE "workspaceId" = ${workspaceId}
+          AND "sourceMetadata" IS NOT NULL
+      `;
   return new Map(rows.map((row) => [row.id, row]));
 }
 

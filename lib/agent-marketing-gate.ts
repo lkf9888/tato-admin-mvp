@@ -8,6 +8,7 @@ import { resolveAgentToken, touchAgentToken, type AgentContext } from "@/lib/age
 import { corsHeaders, withCors } from "@/lib/agent-cors";
 import { parseDate } from "@/lib/agent-read";
 import type { ReportPeriod } from "@/lib/agent-marketing-report";
+import { isPostgres } from "@/lib/db-text";
 import { prisma } from "@/lib/prisma";
 import { formatRetryAfterSeconds } from "@/lib/rate-limit";
 
@@ -37,21 +38,36 @@ export async function gateMarketing(
   // hands back this call's own count: no gap for concurrent calls to
   // slip through, as a check-then-count or count-then-reset would leave.
   // Refused calls count too, which only keeps a hammering client out
-  // until the window ends. Times are epoch milliseconds, as Prisma
-  // stores DateTime in SQLite.
+  // until the window ends. SQLite stores Prisma's DateTime as epoch
+  // milliseconds; Postgres as timestamp(3), so the same statement is
+  // written once per database (lib/db-text.ts, docs/postgres-迁移方案.md).
   const now = Date.now();
   const cutoff = now - MARKETING_RATE_LIMIT.windowMs;
-  const [row] = await prisma.$queryRaw<Array<{ attempts: number | bigint; windowStart: number | bigint }>>`
-    INSERT INTO "RateLimitAttempt" ("id", "scope", "identifier", "attempts", "windowStart", "lastAttemptAt")
-    VALUES (${randomUUID()}, 'agent_marketing', ${resolved.tokenId}, 1, ${now}, ${now})
-    ON CONFLICT ("scope", "identifier") DO UPDATE SET
-      "attempts" = CASE WHEN "windowStart" < ${cutoff} THEN 1 ELSE "attempts" + 1 END,
-      "windowStart" = CASE WHEN "windowStart" < ${cutoff} THEN ${now} ELSE "windowStart" END,
-      "lastAttemptAt" = ${now}
-    RETURNING "attempts", "windowStart"
-  `;
+  // Postgres: times go in as UTC text cast to timestamp, so the
+  // session's time zone never shifts them (a Date parameter is bound as
+  // timestamptz and would be converted to session-local wall time).
+  const utc = (ms: number) => new Date(ms).toISOString();
+  const [row] = isPostgres()
+    ? await prisma.$queryRaw<Array<{ attempts: number | bigint; windowStart: Date }>>`
+        INSERT INTO "RateLimitAttempt" ("id", "scope", "identifier", "attempts", "windowStart", "lastAttemptAt")
+        VALUES (${randomUUID()}, 'agent_marketing', ${resolved.tokenId}, 1, CAST(${utc(now)} AS timestamp), CAST(${utc(now)} AS timestamp))
+        ON CONFLICT ("scope", "identifier") DO UPDATE SET
+          "attempts" = CASE WHEN "RateLimitAttempt"."windowStart" < CAST(${utc(cutoff)} AS timestamp) THEN 1 ELSE "RateLimitAttempt"."attempts" + 1 END,
+          "windowStart" = CASE WHEN "RateLimitAttempt"."windowStart" < CAST(${utc(cutoff)} AS timestamp) THEN CAST(${utc(now)} AS timestamp) ELSE "RateLimitAttempt"."windowStart" END,
+          "lastAttemptAt" = CAST(${utc(now)} AS timestamp)
+        RETURNING "attempts", "windowStart"
+      `
+    : await prisma.$queryRaw<Array<{ attempts: number | bigint; windowStart: number | bigint }>>`
+        INSERT INTO "RateLimitAttempt" ("id", "scope", "identifier", "attempts", "windowStart", "lastAttemptAt")
+        VALUES (${randomUUID()}, 'agent_marketing', ${resolved.tokenId}, 1, ${now}, ${now})
+        ON CONFLICT ("scope", "identifier") DO UPDATE SET
+          "attempts" = CASE WHEN "windowStart" < ${cutoff} THEN 1 ELSE "attempts" + 1 END,
+          "windowStart" = CASE WHEN "windowStart" < ${cutoff} THEN ${now} ELSE "windowStart" END,
+          "lastAttemptAt" = ${now}
+        RETURNING "attempts", "windowStart"
+      `;
   if (row && Number(row.attempts) > MARKETING_RATE_LIMIT.maxAttempts) {
-    const retryAfter = formatRetryAfterSeconds(Number(row.windowStart) + MARKETING_RATE_LIMIT.windowMs - now);
+    const retryAfter = formatRetryAfterSeconds((row.windowStart instanceof Date ? row.windowStart.getTime() : Number(row.windowStart)) + MARKETING_RATE_LIMIT.windowMs - now);
     return {
       ok: false,
       response: NextResponse.json(

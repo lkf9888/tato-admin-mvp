@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { textContains } from "@/lib/db-text";
 import { OwnersSearchInput } from "@/components/owners-search-input";
 import { QuickVehicleReimbursementButton } from "@/components/quick-vehicle-reimbursement-button";
 import { requireCurrentWorkspace } from "@/lib/auth";
@@ -62,22 +63,22 @@ export default async function OwnersPage({
   const searchWhere = q
     ? {
         OR: [
-          { name: { contains: q } },
-          { phone: { contains: q } },
-          { email: { contains: q } },
-          { companyName: { contains: q } },
-          { notes: { contains: q } },
+          { name: textContains(q) },
+          { phone: textContains(q) },
+          { email: textContains(q) },
+          { companyName: textContains(q) },
+          { notes: textContains(q) },
           {
             vehicles: {
               some: {
                 OR: [
-                  { plateNumber: { contains: q } },
-                  { nickname: { contains: q } },
-                  { brand: { contains: q } },
-                  { model: { contains: q } },
-                  { vin: { contains: q } },
-                  { turoListingName: { contains: q } },
-                  { turoVehicleCode: { contains: q } },
+                  { plateNumber: textContains(q) },
+                  { nickname: textContains(q) },
+                  { brand: textContains(q) },
+                  { model: textContains(q) },
+                  { vin: textContains(q) },
+                  { turoListingName: textContains(q) },
+                  { turoVehicleCode: textContains(q) },
                 ],
               },
             },

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.98.2 - 2026-12-15
+
+### Searches and the marketing report are ready for Postgres; nothing changes on SQLite
+
+First preparation step for the move to Postgres (docs/postgres-迁移方案.md). Kevin, 12-15: 「都按建议」.
+
+- **Search boxes** on owners, attachments, the agent vehicles and orders API, calendar search and the activity log go through `textContains` (`lib/db-text.ts`). On SQLite it is the same `contains` as before, which already ignores case for ASCII; on Postgres it adds `mode: "insensitive"` and escapes backslashes, so search keeps ignoring case after the move. Matches on markers the code itself wrote stay exact.
+- **Marketing report** (`lib/agent-marketing.ts`, `lib/agent-marketing-gate.ts`): the two raw SQL statements are written once per database and picked at run time. The SQLite statements are unchanged. The Postgres ones read the trip row as `json` (a stray `\u0000` in a CSV cell would break `jsonb`) and write rate-limit times as UTC text, so the session time zone cannot shift them.
+
 ## v1.98.1 - 2026-12-14
 
 ### The purchase ranking earns what the rent estimate says, in any of the twelve cities

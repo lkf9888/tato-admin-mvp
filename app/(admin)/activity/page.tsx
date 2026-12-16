@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { textContains } from "@/lib/db-text";
 import type { Prisma } from "@prisma/client";
 
 import { SearchableSelect } from "@/components/searchable-select";
@@ -91,11 +92,8 @@ export default async function ActivityPage({
 
   const where: Prisma.ActivityLogWhereInput = { workspaceId: workspace.id };
   if (actorFilter) {
-    // SQLite + Prisma can't do case-insensitive LIKE without raw SQL.
-    // We use `contains` (case-sensitive substring match) which is
-    // good enough for actor names that are entered consistently
-    // (typically email-style or fixed display names).
-    where.actor = { contains: actorFilter };
+    // Case-insensitive for ASCII on both databases (lib/db-text.ts).
+    where.actor = textContains(actorFilter);
   }
   if (actionFilter) where.action = actionFilter;
   if (entityTypeFilter) where.entityType = entityTypeFilter;

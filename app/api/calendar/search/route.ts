@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { textContains } from "@/lib/db-text";
 import { requireCurrentAdminContext } from "@/lib/auth";
 import { CALENDAR_ORDER_INCLUDE, toCalendarOrderPayload } from "@/lib/calendar-orders";
 import { prisma } from "@/lib/prisma";
@@ -33,10 +34,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ orders: [], truncated: false });
   }
 
-  // No `mode: "insensitive"` -- that is a PostgreSQL feature and this
-  // runs on SQLite, where it throws. SQLite's LIKE is already
-  // case-insensitive for ASCII, which is what plates and names are.
-  const contains = { contains: query };
+  // Case-insensitive on SQLite and Postgres alike (lib/db-text.ts).
+  const contains = textContains(query);
 
   const orders = await prisma.order.findMany({
     where: {

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { textContains } from "@/lib/db-text";
 import type { OrderAttachmentKind, Prisma } from "@prisma/client";
 
 import { utcToZonedDate } from "@/lib/booking-time";
@@ -34,15 +35,15 @@ export function attachmentListWhere(
   if (filters.q) {
     and.push({
       OR: [
-        { filename: { contains: filters.q } },
-        { order: { renterName: { contains: filters.q } } },
-        { order: { renterPhone: { contains: filters.q } } },
-        { order: { notes: { contains: filters.q } } },
-        ...(filters.kind === "document" ? [{ order: { contractNumber: { contains: filters.q } } }] : []),
-        { order: { vehicle: { plateNumber: { contains: filters.q } } } },
-        { order: { vehicle: { nickname: { contains: filters.q } } } },
-        { vehicle: { plateNumber: { contains: filters.q } } },
-        { vehicle: { nickname: { contains: filters.q } } },
+        { filename: textContains(filters.q) },
+        { order: { renterName: textContains(filters.q) } },
+        { order: { renterPhone: textContains(filters.q) } },
+        { order: { notes: textContains(filters.q) } },
+        ...(filters.kind === "document" ? [{ order: { contractNumber: textContains(filters.q) } }] : []),
+        { order: { vehicle: { plateNumber: textContains(filters.q) } } },
+        { order: { vehicle: { nickname: textContains(filters.q) } } },
+        { vehicle: { plateNumber: textContains(filters.q) } },
+        { vehicle: { nickname: textContains(filters.q) } },
       ],
     });
   }

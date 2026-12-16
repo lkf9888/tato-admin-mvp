@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import { textContains } from "@/lib/db-text";
 import { authenticateAgent } from "@/lib/agent-auth";
 import { corsPreflight, withCors } from "@/lib/agent-cors";
 import { cursorArgs, iso, money, paginate, parseLimit } from "@/lib/agent-read";
@@ -46,12 +47,12 @@ export async function GET(request: Request) {
   if (ownerId) where.ownerId = ownerId;
   if (query) {
     where.OR = [
-      { plateNumber: { contains: query } },
-      { nickname: { contains: query } },
-      { brand: { contains: query } },
-      { model: { contains: query } },
-      { vin: { contains: query } },
-      { turoListingName: { contains: query } },
+      { plateNumber: textContains(query) },
+      { nickname: textContains(query) },
+      { brand: textContains(query) },
+      { model: textContains(query) },
+      { vin: textContains(query) },
+      { turoListingName: textContains(query) },
     ];
   }
 

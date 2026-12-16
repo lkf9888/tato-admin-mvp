@@ -140,7 +140,9 @@ export async function removeTemplatePage(input: {
       data: templatePdfData(rewritten, template.name, choices),
     });
     return true;
-  });
+    // Waiting for a field save holding the template lock counts against
+    // the time limit; the default 5 s is too short for a large save.
+  }, { timeout: 60_000, maxWait: 10_000 });
   if (!committed) return { ok: false, status: 409, body: { error: "template_changed" } };
   return { ok: true, template: await loadTemplate(template.id, input.workspaceId), changedFields: removed };
 }
@@ -202,7 +204,9 @@ export async function moveTemplatePage(input: {
       data: templatePdfData(rewritten, template.name, choices),
     });
     return true;
-  });
+    // Waiting for a field save holding the template lock counts against
+    // the time limit; the default 5 s is too short for a large save.
+  }, { timeout: 60_000, maxWait: 10_000 });
   if (!committed) return { ok: false, status: 409, body: { error: "template_changed" } };
   return { ok: true, template: await loadTemplate(template.id, input.workspaceId), changedFields: movedCount };
 }

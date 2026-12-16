@@ -250,6 +250,18 @@ export async function PATCH(
   let updated;
   try {
     updated = await prisma.$transaction(async (tx) => {
+      // Take the template's row lock first, so two saves of one template
+      // run one after the other. On Postgres (READ COMMITTED) two at once
+      // would each delete the recipients they could see and both insert
+      // theirs, leaving two sets; SQLite only ever had one writer.
+      // A save that rewrote the PDF (Word regenerated, a document appended)
+      // also checks the document it started from is still the template's:
+      // a page deleted or moved meanwhile must not be undone.
+      const locked = await tx.contractTemplate.updateMany({
+        where: { id, ...(updateData.pdfPathname ? { pdfPathname: template.pdfPathname } : {}) },
+        data: { updatedAt: new Date() },
+      });
+      if (locked.count === 0) throw new TemplateChangedError();
       if (fields && plan?.ok) {
         // In place, by id: a value follows its field through a move or a
         // resize. Only fields holding nothing are ever deleted.
@@ -314,6 +326,12 @@ export async function PATCH(
       });
     }, { timeout: 60_000, maxWait: 10_000 });
   } catch (err) {
+    if (err instanceof TemplateChangedError) {
+      return NextResponse.json(
+        { error: "The template's document changed in another window. Reload and try again." },
+        { status: 409 },
+      );
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to save template." },
       { status: 500 },
@@ -469,3 +487,5 @@ function clampNumber(value: unknown, min: number, max: number) {
   if (!Number.isFinite(parsed)) return min;
   return Math.max(min, Math.min(max, parsed));
 }
+
+class TemplateChangedError extends Error {}

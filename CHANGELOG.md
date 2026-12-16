@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.98.3 - 2026-12-15
+
+### Deposit search and contract template saves are ready for Postgres
+
+The deposits page's search box uses `textContains` (`lib/db-text.ts`), so it keeps ignoring case after the move; on SQLite nothing changes.
+
+Saving a contract template now takes the template's row lock first. Under Postgres's default READ COMMITTED, two windows saving one template at once would each delete the recipients they could see and both insert theirs, leaving two sets; SQLite only ever had one writer. A save that rewrote the PDF (a Word template regenerated, a document appended) also checks the template still holds the document it started from, and answers 409 if a page was deleted or moved meanwhile rather than undoing that edit. Page delete and move get the same 60-second transaction limit as the save, because waiting for its lock counts against the limit.
+
 ## v1.98.2 - 2026-12-15
 
 ### Searches and the marketing report are ready for Postgres; nothing changes on SQLite

@@ -2,6 +2,7 @@ import "server-only";
 
 import { OrderStatus, type Prisma } from "@prisma/client";
 
+import { textContains } from "@/lib/db-text";
 import { prisma } from "@/lib/prisma";
 import { readDirectBookingPayment } from "@/lib/stripe-refunds";
 
@@ -118,14 +119,14 @@ export async function listDeposits(input: {
     ...(query
       ? {
           OR: [
-            { renterName: { contains: query } },
-            { renterPhone: { contains: query } },
+            { renterName: textContains(query) },
+            { renterPhone: textContains(query) },
             // The renter's email lives in the booking's metadata.
-            { sourceMetadata: { contains: query } },
-            { depositRefundTo: { contains: query } },
-            { depositSettlementNote: { contains: query } },
-            { vehicle: { plateNumber: { contains: query } } },
-            { vehicle: { nickname: { contains: query } } },
+            { sourceMetadata: textContains(query) },
+            { depositRefundTo: textContains(query) },
+            { depositSettlementNote: textContains(query) },
+            { vehicle: { plateNumber: textContains(query) } },
+            { vehicle: { nickname: textContains(query) } },
           ],
         }
       : {}),

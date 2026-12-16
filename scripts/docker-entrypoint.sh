@@ -114,8 +114,16 @@ if ! npx prisma db push; then
   exit 1
 fi
 
-npx tsx prisma/bootstrap-admins.ts
-npx tsx prisma/bootstrap-workspaces.ts
+# The bootstrap scripts write to the database on every boot. While it is
+# being moved (TATO_MAINTENANCE=migrating, docs/postgres-迁移方案.md) that
+# would put rows into a snapshot already taken, or into an empty target
+# before the copy, so they wait for the next boot.
+if [ "${TATO_MAINTENANCE:-}" = "migrating" ]; then
+  echo "[entrypoint] Maintenance (migrating): skipping the bootstrap scripts."
+else
+  npx tsx prisma/bootstrap-admins.ts
+  npx tsx prisma/bootstrap-workspaces.ts
+fi
 
 PORT="${PORT:-3000}"
 

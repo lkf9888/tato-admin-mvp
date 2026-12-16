@@ -130,7 +130,10 @@ SQLite 在进程内，一次查询是微秒级。Postgres 走 Railway 内网，�
    - 另外抽 200 笔订单和 50 台车，做业务上的人工比对
 6. 支持反向跑（Postgres → SQLite），作为回滚用。演练时要走完「正向 → 反向 → 再正向」，三次都校验通过。
 
-**脚本和两个 Prisma client 要随版本 A 一起上线**（或者打一个专门的迁移镜像），因为它要在版本 B 部署之前、在旧版本的容器里运行。在应用容器里执行（`railway ssh`，或者一次性命令），这样能直接读 volume 上的快照、走内网连 Postgres，数据不出 Railway。
+**快照脚本随版本 A 上线，搬数据脚本随版本 B 上线**（2026-12-15 修订）。原因：搬数据要往**已经建好表**的 Postgres 里写，而建表的迁移文件只在 B 里有。所以顺序改成：先在维护状态下部署 B，B 启动时 `migrate deploy` 建好空表，但**不跑 bootstrap**；然后在 B 的容器里搬数据。B 里的主 client 是 Postgres 的，读快照用的 SQLite client 从同一份 schema 派生。两个脚本都在应用容器里执行（`railway ssh`，或者一次性命令），这样能直接读 volume 上的快照、走内网连 Postgres，数据不出 Railway。
+
+- A 里的快照脚本是 `scripts/sqlite-snapshot.ts`：`VACUUM INTO`、`integrity_check`、`foreign_key_check`、Turo 订单号查重，再打出每张表的行数。
+- **本地 dev.db 上实测，`foreign_key_check` 查出了 13 行孤立记录**（`ContractFieldValue` 指向已经不存在的 `ContractEnvelope`）。说明 SQLite 上外键并不是一直生效的，生产库里也可能有。Postgres 开着外键，这种行写不进去。所以演练时要先在生产副本上跑快照脚本，按表定处理规则（删掉，或者把外键置空），写进搬数据脚本，每条都打日志。
 
 ### 2.3 当晚流程
 
@@ -152,16 +155,16 @@ SQLite 在进程内，一次查询是微秒级。Postgres 走 Railway 内网，�
 | 步骤 | 内容 | 预计耗时 |
 | --- | --- | --- |
 | 1 | 暂停 GitHub Actions 里会写库的定时任务（gmail-sync、alert-scan、owner 周期费用、vehicle-payable-reminders 等），`gh workflow disable` | 2 分钟 |
-| 2 | 设 `TATO_MAINTENANCE=migrating`，重启生效。**等重启完成**：入口脚本里的 bootstrap 会在启动时写库，这次启动之后就不会再有写入。之后 Stripe webhook 收到 503 会自动重试（最多 3 天），手机 App 会重试 | 3 分钟 |
-| 3 | 确认没有写入（`max(updatedAt)` 停住，`-wal` 文件不再变化），`VACUUM INTO` 生成 `tato-prod-final.db`，跑 integrity 和外键检查 | 3 分钟 |
-| 4 | 跑搬数据脚本：从 `final` 读，写进 Postgres，校验 | 视库大小 5–20 分钟（当晚之前先在 staging 量出实际值） |
-| 5 | 部署版本 **B**：provider 改成 postgresql、migrate 基线、入口和 CI 的改动、上面列的代码改动；车牌仍保持全局唯一。同时把 `DATABASE_URL` 指向 Postgres，维护开关切到 `verifying`。B 启动时 bootstrap 会写一次 Postgres，属于正常 | 5–8 分钟 |
+| 2 | 设 `TATO_MAINTENANCE=migrating`，重启生效。A 的入口在 migrating 状态下不跑 bootstrap，健康检查也不启动 Gmail 监听，所以这次启动之后不会再有写入。之后 Stripe webhook 收到 503 会自动重试（最多 3 天），手机 App 会重试 | 3 分钟 |
+| 3 | 确认没有写入（`max(updatedAt)` 停住，`-wal` 文件不再变化），跑 `npx tsx scripts/sqlite-snapshot.ts /app/data/tato-prod-final.db`：`VACUUM INTO`，加 integrity、外键和 Turo 查重；有任何一项不过就停 | 3 分钟 |
+| 4 | 部署版本 **B**，`DATABASE_URL` 指向 Postgres，维护开关仍是 `migrating`：`migrate deploy` 建好空表（含 4b 的索引），不跑 bootstrap，所有请求照旧 503。车牌仍保持全局唯一 | 5–8 分钟 |
+| 5 | 在 B 的容器里跑搬数据脚本：从 `final` 读，写进 Postgres，校验。然后维护开关切到 `verifying` 并重启，这次启动会跑 bootstrap（数据已在，幂等） | 视库大小 5–20 分钟（当晚之前先在 staging 量出实际值） |
 | 6 | 冒烟测试（白名单管理员）：登录、日历、订单详情（时间线、付款）、新建并删除一笔测试线下订单、车辆毛利、车主报表、Turo CSV 导入一个小文件、`/s/speedx` 报价页能打开。**生产上不做真实收款、退款、发邮件、发短信**，这些在 staging 用测试密钥验证过。员工 App 和验车 App 的登录放到第 7 步之后马上测 | 10 分钟 |
 | 7 | 关掉维护开关，恢复定时任务，手动跑一次 gmail-sync，看 `/api/health` 的版本号、Railway 日志，以及 Stripe 后台维护期间失败的 webhook 是否已重投成功 | 5 分钟 |
 
 ### 2.4 回滚
 
-- **当晚、开放写入之前**（第 4–6 步出问题）：`DATABASE_URL` 改回 `file:/app/data/tato-prod.db`，重新部署 B 之前的版本。SQLite 文件在维护期间没有被写过，零数据损失。
+- **当晚、开放写入之前**（第 3–6 步出问题）：`DATABASE_URL` 改回 `file:/app/data/tato-prod.db`，重新部署 B 之前的版本。SQLite 文件在维护期间没有被写过，零数据损失。
 - **开放写入后 48 小时内**（发现严重问题）：重新开维护模式，用反向脚本把 Postgres 的数据写回一个新的 SQLite 文件，校验后部署回旧版本。这条路要在 staging 演练过一次才算数。
 - **超过 48 小时**：只修问题，不回滚。车牌唯一（版本 C）要等过了这个期限再上，否则反向回滚会撞上 SQLite 的全局唯一约束。
 - `tato-prod.db`、`tato-prod-final.db` 和 `backups/` 保留 14 天，之后删掉，腾出 volume 空间。
@@ -221,6 +224,34 @@ Postgres 上 `db push` 也能跑，但现有的保护机制（不带 `--accept-d
 
 C 的测试：同一工作区重复车牌会报错；不同工作区同车牌能存；Turo 匹配、CSV 导入、存车冲突的提示都正常。
 
+## 4b. Turo 订单号唯一（同步会话 12-15 提出）
+
+**问题**：`Order` 在 (workspaceId, externalOrderId) 上没有唯一约束，只有 `@@index([source, externalOrderId])`。CSV 导入（`lib/orders.ts` importTuroOrders）、Gmail 邮件同步（`lib/turo-email-apply.ts` applyTuroOrderFacts）和读取器 `/api/agent/trips` 三条路都是先查、再 create。SQLite 上写入排队，撞上的机会很小；到了 Postgres，连接池真正并行，同一个 Turo 预订号可能建出两笔订单。
+
+**做法**：在 Postgres 上手写一条部分唯一索引，只管 Turo 订单。直订的 externalOrderId 是 Stripe session id，线下单可能是手填的，都不受影响：
+
+```sql
+CREATE UNIQUE INDEX "Order_workspaceId_externalOrderId_turo_key"
+  ON "Order" ("workspaceId", "externalOrderId")
+  WHERE "externalOrderId" IS NOT NULL AND "source" = 'turo';
+```
+
+**放在哪**：**放进版本 B**，作为紧跟 `0_init` 的第二个迁移（`1_order_turo_external_unique`），不单独再上一次。理由：竞态从切到 Postgres 的那一刻就开始了，往后推等于留一段没有保护的时间。前提有三个：
+
+1. 演练时在生产副本上跑同步笔记里的查重 SQL，结果要是空的。不空就先由同步会话定合并规则、清理重复，清不干净就把这条索引挪到 B 之后单独上。
+2. 切换当晚，在 `tato-prod-final.db` 快照上再跑一次同一条查重（SQLite 语法相同），作为搬数据之前的硬性检查；不为空就停，不部署 B。否则 `migrate deploy` 会在停机窗口里失败。
+3. 同步会话在三处 create 上捕获 P2002，改成「再读一次，然后更新」。这段代码在 SQLite 上永远不会触发，可以**在切换之前**随普通版本上线；不必等切换以后再改。不然切换后一旦撞上，抛出的错误可能让一整批 CSV 导入失败。
+
+**对回滚的影响：没有。** 这是在 Postgres 上**加严**约束，SQLite 本来就没有这条约束。所以 Postgres 里的数据搬回 SQLite 一定放得下，和车牌唯一（放宽约束，所以会破坏回滚）正好相反。回滚后 SQLite 上的竞态回到今天的水平。
+
+**Prisma 的坑**：`schema.prisma` 写不出部分索引。迁移记录里有这条索引、schema 里没有，`prisma migrate dev` 和 `migrate diff` 会把它当成差异，生成一句 `DROP INDEX`。防法：
+
+- 在 `Order` 模型上写注释，指向这条迁移；
+- CI 的迁移检查加一条：任何新迁移里出现 `DROP INDEX "Order_workspaceId_externalOrderId_turo_key"` 就红；
+- `migrate diff --exit-code` 那一步把这一句当作已知差异放过。
+
+具体做法在 B 的本地 Postgres 上实测后定。
+
 ## 5. 风险清单和各会话要做的事
 
 ### 风险
@@ -237,6 +268,8 @@ C 的测试：同一工作区重复车牌会报错；不同工作区同车牌能
 | 8 | 回滚时 Postgres 上已有新写入 | 数据分叉 | 48 小时内用反向脚本；之后只修不退；车牌唯一在这之后才放宽 |
 | 11 | 快照没包含 WAL 里的写入 | 静默丢数据 | 用 `VACUUM INTO` 加 integrity 和外键检查，不用 `cp` |
 | 12 | staging 用生产副本时误触对外动作 | 给真实客户发邮件、短信，或者扣款 | staging 不配任何对外的密钥，Stripe 只用测试密钥 |
+| 13 | 同一个 Turo 预订号在并发导入时建出两笔订单 | 车主账本重复、日历重叠 | 4b 的部分唯一索引随 B 上线；同步在切换前先加上 P2002 的处理；搬数据前在快照上查重 |
+| 14 | 中间件读不到运行时的 `TATO_MAINTENANCE` | 维护开关不生效 | staging 上实测：改变量、重启、看 503；不行就把 middleware 换成 Node 运行时（Next 15.5 已支持） |
 | 9 | volume 空间：切换当晚 .db、final 副本、备份同时存在 | 磁盘满（10-19 那次就是这样） | 当晚先看剩余空间，至少要有 3 倍 .db 大小；14 天后清理 |
 | 10 | 只备份了数据库，没备份上传文件；或者 Railway 备份只保留 6 天 | 出事恢复不全 | 数据库和 volume 都开备份，另外 `pg_dump` 到 R2；演练一次联合恢复 |
 
@@ -257,8 +290,8 @@ C 的测试：同一工作区重复车牌会报错；不同工作区同车牌能
 | 阶段 | 内容 | 谁 | 估计 |
 | --- | --- | --- | --- |
 | 0 | Kevin 拍板下面要定的几件事；Railway 上建 staging 环境和 Postgres，读出实际的版本（要 16 以上：营销接口用了 `IS JSON`）、collation、`max_connections`、数据库时区（要是 UTC：Prisma 的 DateTime 列是不带时区的 `timestamp(3)`） | 总控 / Kevin | 半天 |
-| 1 | 版本 A：维护开关（三个状态）、搬数据和校验脚本、两个 Prisma client；上线 | 运营·底座 | 2 天 |
-| 2 | 版本 B 的代码（不合并）：provider、基线、入口、CI（含 shadow 库）、原生 SQL、本地开发说明、备份定时服务 | 运营·底座 | 1.5 天 |
+| 1 | 版本 A：维护开关（三个状态）、快照脚本；上线 | 运营·底座 | 1 天 |
+| 2 | 版本 B 的代码（在 `postgres-cutover` worktree 里，不合并）：provider、基线、入口、CI（含 shadow 库）、搬数据和校验脚本（含孤立记录处理）、本地开发说明、备份定时服务 | 运营·底座 | 2.5 天 |
 | 3 | 各领域的 `contains`、事务和「先查再写」复查 | 各会话并行 | 各半天以内 |
 | 4 | staging 演练：生产副本走「正向 → 反向 → 再正向」，测耗时和页面性能，从备份做一次联合恢复；Codex 审查 B 的实际 diff 和演练报告 | 运营·底座，加各会话的冒烟测试 | 1.5–2 天 |
 | 5 | 切换当晚 | 运营·底座、总控 | 目标 1 小时，预留 1.5 小时 |

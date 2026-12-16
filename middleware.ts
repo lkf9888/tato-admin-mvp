@@ -8,6 +8,15 @@ import {
   SESSION_RENEWED_COOKIE,
   SESSION_RENEW_EVERY_SECONDS,
 } from "@/lib/session-cookie";
+import {
+  MAINTENANCE_COOKIE,
+  MAINTENANCE_RETRY_AFTER_SECONDS,
+  MAINTENANCE_UNLOCK_PATH,
+  maintenanceKey,
+  maintenancePage,
+  maintenanceState,
+  sameKey,
+} from "@/lib/maintenance";
 import { getSiteHreflang, getSiteLocaleFromPath } from "@/lib/site-locale";
 
 const protectedPrefixes = [
@@ -33,7 +42,57 @@ const protectedPrefixes = [
   "/help",
 ];
 
-export function middleware(request: NextRequest) {
+/**
+ * The cutover night's gate (lib/maintenance.ts). Null lets the request
+ * through: maintenance is off, or this browser has unlocked while the new
+ * database is being checked.
+ */
+async function maintenanceResponse(request: NextRequest): Promise<NextResponse | null> {
+  const state = maintenanceState();
+  if (!state) return null;
+  const { pathname } = request.nextUrl;
+  // Railway's health check must keep passing, or it never routes to the
+  // container that is in maintenance.
+  if (pathname === "/api/health") return null;
+
+  const key = maintenanceKey();
+  if (state === "verifying") {
+    if (pathname === MAINTENANCE_UNLOCK_PATH && request.method === "POST") {
+      const form = await request.formData().catch(() => null);
+      const given = form?.get("key");
+      if (sameKey(typeof given === "string" ? given : null, key)) {
+        const response = NextResponse.redirect(new URL("/dashboard", request.url), 303);
+        response.cookies.set(MAINTENANCE_COOKIE, key as string, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+          maxAge: 60 * 60 * 6,
+        });
+        return response;
+      }
+      return new NextResponse(maintenancePage(state, true, true), {
+        status: 503,
+        headers: { "content-type": "text/html; charset=utf-8", "retry-after": String(MAINTENANCE_RETRY_AFTER_SECONDS) },
+      });
+    }
+    if (sameKey(request.cookies.get(MAINTENANCE_COOKIE)?.value, key)) return null;
+  }
+
+  const headers = { "retry-after": String(MAINTENANCE_RETRY_AFTER_SECONDS), "cache-control": "no-store" };
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "MAINTENANCE" }, { status: 503, headers });
+  }
+  return new NextResponse(maintenancePage(state, pathname === MAINTENANCE_UNLOCK_PATH), {
+    status: 503,
+    headers: { ...headers, "content-type": "text/html; charset=utf-8" },
+  });
+}
+
+export async function middleware(request: NextRequest) {
+  const maintenance = await maintenanceResponse(request);
+  if (maintenance) return maintenance;
+
   const { pathname } = request.nextUrl;
   const adminCookie = request.cookies.get(ADMIN_COOKIE)?.value;
   const hasAdminCookie = Boolean(adminCookie);

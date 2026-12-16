@@ -67,17 +67,25 @@ async function loadFinancials(workspaceId: string) {
   // JSON would make json_extract throw for the whole query, hence the
   // json_valid guard.
   const rows = isPostgres()
-    ? // `IS JSON` (Postgres 16+) is the json_valid guard: a cast of
-      // malformed text would throw for the whole query. `json`, not
-      // `jsonb`: jsonb refuses a \u0000 escape anywhere in the row, even
-      // in a CSV cell this never reads, and would take the query down.
+    ? // Postgres refuses to turn a JSON \u0000 escape into text -- in json
+      // and jsonb alike, checked on Postgres 17 -- and one such escape
+      // anywhere in a row, even a CSV cell this never reads, would fail the
+      // whole query. So: drop the real escapes (not an escaped backslash
+      // followed by "u0000", which is ordinary text), twice for adjacent
+      // ones, and parse only a row that is then valid and escape-free;
+      // any other row reads as having no financials, like malformed JSON
+      // on SQLite. Backslashes are doubled here because this is a JS
+      // template: the SQL gets single ones. `IS JSON` needs Postgres 16+.
       await prisma.$queryRaw<FinancialRow[]>`
         SELECT "id",
-          CASE WHEN "sourceMetadata" IS JSON OBJECT THEN "sourceMetadata"::json ->> 'financials' END AS "financials",
-          CASE WHEN "sourceMetadata" IS JSON OBJECT THEN "sourceMetadata"::json #>> '{rawRow,Trip days}' END AS "tripDays"
-        FROM "Order"
-        WHERE "workspaceId" = ${workspaceId}
-          AND "sourceMetadata" IS NOT NULL
+          CASE WHEN m IS JSON OBJECT AND m !~ '(^|[^\\\\])(\\\\\\\\)*\\\\u0000' THEN m::json ->> 'financials' END AS "financials",
+          CASE WHEN m IS JSON OBJECT AND m !~ '(^|[^\\\\])(\\\\\\\\)*\\\\u0000' THEN m::json #>> '{rawRow,Trip days}' END AS "tripDays"
+        FROM (
+          SELECT "id", regexp_replace(regexp_replace("sourceMetadata", '(^|[^\\\\])((\\\\\\\\)*)\\\\u0000', '\\1\\2', 'g'), '(^|[^\\\\])((\\\\\\\\)*)\\\\u0000', '\\1\\2', 'g') AS m
+          FROM "Order"
+          WHERE "workspaceId" = ${workspaceId}
+            AND "sourceMetadata" IS NOT NULL
+        ) AS t
       `
     : await prisma.$queryRaw<FinancialRow[]>`
         SELECT "id",

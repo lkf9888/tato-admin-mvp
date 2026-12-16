@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { startGmailIdle } from "@/lib/gmail-idle";
+import { maintenanceState } from "@/lib/maintenance";
 import { prisma } from "@/lib/prisma";
 import { APP_VERSION } from "@/lib/version";
 
@@ -36,7 +37,10 @@ export const dynamic = "force-dynamic";
  * no-op.
  */
 export async function GET() {
-  startGmailIdle();
+  // Not while the database is being moved (lib/maintenance.ts): the
+  // watcher writes mail into it. The restart that ends maintenance
+  // starts it.
+  if (!maintenanceState()) startGmailIdle();
 
   const checks: Record<string, "ok" | "fail"> = {};
   let healthy = true;

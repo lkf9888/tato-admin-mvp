@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.98.5 - 2026-12-15
+
+### A maintenance switch and a checked database snapshot, for the move to Postgres
+
+Version A of the Postgres move (docs/postgres-迁移方案.md). Kevin, 12-15: 「提交推送」. Nothing changes until `TATO_MAINTENANCE` is set.
+
+- **Maintenance switch** (`lib/maintenance.ts`, `middleware.ts`). `TATO_MAINTENANCE=migrating`: every request except `/api/health` gets a 503, pages a bilingual "back soon" page, the API a JSON error with `Retry-After`, so Stripe webhooks and the apps retry. `verifying`: the same, except a browser unlocked at `/maintenance-unlock` with `TATO_MAINTENANCE_KEY`, for checking the new database before it opens. While it is on, the health check does not start the Gmail watcher, and in `migrating` the entrypoint skips the bootstrap scripts, so nothing writes.
+- **Snapshot** (`scripts/sqlite-snapshot.ts`): `VACUUM INTO` (not `cp`, which can miss writes still in the WAL file) to a temporary name, then `integrity_check`, `foreign_key_check` and the Turo reservation duplicate check the Postgres unique index needs, counted as the boot's workspace backfill will leave them; renamed into place only if all pass, with every table's row count.
+- **Marketing report on Postgres**: a JSON `\u0000` escape anywhere in a trip row would fail the whole query; real escapes are dropped first and any row still unreadable counts as having no financials. Checked on Postgres 17.
+- **Plan**: Turo reservation uniqueness (4b), the copy moved into version B after its migrations create the tables, and orphaned rows found by the snapshot check to be resolved in the rehearsal.
+
 ## v1.98.4 - 2026-12-15
 
 ### Turo imports, mail sync and inbox search are ready for Postgres; nothing changes on SQLite

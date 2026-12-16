@@ -1,6 +1,6 @@
 import "server-only";
 
-import { OrderStatus, VehicleStatus } from "@prisma/client";
+import { OrderStatus, Prisma, VehicleStatus } from "@prisma/client";
 
 import { reconcileVehicleConflicts } from "@/lib/orders";
 import { syncOrderOwnerLedger } from "@/lib/owner-ledger";
@@ -220,6 +220,10 @@ function snapshotPlates(snapshots: StoredSnapshot[]): Record<string, string> {
     if (snapshot.plate?.trim()) plates[snapshot.reservationId] = snapshot.plate.trim();
   }
   return plates;
+}
+
+function isUniqueViolation(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
 function statusFor(facts: TuroOrderFacts, current?: OrderStatus): OrderStatus {
@@ -596,7 +600,8 @@ export async function applyTuroOrderFacts(input: {
       }
 
       if (input.apply) {
-        const created = await prisma.order.create({
+        const created = await prisma.order
+          .create({
           data: {
             workspaceId: input.workspaceId,
             vehicleId: vehicle.id,
@@ -620,7 +625,19 @@ export async function applyTuroOrderFacts(input: {
             // Deliberately no totalPrice and no sourceMetadata. The
             // mail quotes an estimate; the ledger settles on the CSV.
           },
-        });
+          })
+          // Another writer (a CSV import, the reader) created this trip
+          // between the read above and here: on Postgres a unique index
+          // on the reservation says so. Theirs stands; the next sync
+          // folds these facts over it like any existing order.
+          .catch((error: unknown) => {
+            if (isUniqueViolation(error)) return null;
+            throw error;
+          });
+        if (!created) {
+          outcome.unchanged += 1;
+          continue;
+        }
         ledgerOrders.add(created.id);
       }
       // It exists now, so it does not belong in the basket. Covers the

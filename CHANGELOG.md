@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.98.4 - 2026-12-15
+
+### Turo imports, mail sync and inbox search are ready for Postgres; nothing changes on SQLite
+
+Part of the Postgres move (docs/postgres-迁移方案.md); Kevin: 「按顺序提交推送」.
+
+- **Search.** The Turo updates search (subject, guest name, body) and the guest-name lookup that matches a message to an order use `textContains`, so they stay case-insensitive on Postgres.
+- **One order per Turo reservation.** On cutover night a partial unique index on the reservation goes live. Ahead of it, the three paths that create Turo orders handle losing a race to it: the CSV import updates the order another writer just created (keeping its notes, and its phone, places and price where the row has none, and rechecking conflicts on the car it may leave) instead of failing the row; the mail sync and the Turo reader leave it to the next sync. SQLite has no such index, so this code is not reached there.
+- **Reader messages.** Two overlapping scrapes no longer fail with a 500 on the conversation's unique key; the later one updates the text if it changed. This applies on SQLite too.
+- **Gmail.** Only a duplicate is counted as a duplicate. Any other database error is logged, counted as `storeFailed` in the sync summary and left for a later run, instead of being swallowed as "duplicate"; a history run counts it as still to import.
+
 ## v1.98.3 - 2026-12-15
 
 ### Deposit search and contract template saves are ready for Postgres

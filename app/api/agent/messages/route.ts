@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { authenticateAgent, messageFingerprint } from "@/lib/agent-auth";
 import { agentTimeSchema, parseAgentTime } from "@/lib/agent-time";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -108,7 +109,11 @@ export async function POST(request: Request) {
       continue;
     }
 
-    await prisma.turoConversationMessage.create({
+    // Two scrapes overlapping can both miss the row above; the unique key
+    // then refuses the second. The message is stored either way, so that
+    // is not an error, and throwing would lose the rest of this batch.
+    const stored = await prisma.turoConversationMessage
+      .create({
       data: {
         workspaceId: agent.workspaceId,
         reservationId,
@@ -119,8 +124,22 @@ export async function POST(request: Request) {
         sentAt,
         source: source ?? null,
       },
-    });
-    written += 1;
+      })
+      .then(
+        () => true,
+        async (error: unknown) => {
+          if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+          // The other scrape stored it first: update its text, as a
+          // later scrape would.
+          const changed = await prisma.turoConversationMessage.updateMany({
+            where: { workspaceId: agent.workspaceId, reservationId, externalId, NOT: { body: message.body } },
+            data: { body: message.body, bodyZh: null, source: source ?? null },
+          });
+          updated += changed.count;
+          return false;
+        },
+      );
+    if (stored) written += 1;
   }
 
   // eslint-disable-next-line no-console

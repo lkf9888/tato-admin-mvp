@@ -1,6 +1,6 @@
 import "server-only";
 
-import { InboundEmailKind } from "@prisma/client";
+import { InboundEmailKind, Prisma } from "@prisma/client";
 import { ImapFlow } from "imapflow";
 import { simpleParser, type ParsedMail } from "mailparser";
 
@@ -9,6 +9,7 @@ import { kimiExtractJson, isKimiConfigured,
   kimiChat,
   getExtractionModel,
 } from "@/lib/kimi";
+import { textContains } from "@/lib/db-text";
 import { prisma } from "@/lib/prisma";
 import { NOTIFICATION_CATEGORIES, type NotificationCategory } from "@/lib/notifications";
 import { TURO_ARCHIVE_LABEL, turoMailRule } from "@/lib/turo-mail-rules";
@@ -315,6 +316,10 @@ export type GmailSyncResult = {
   archived?: number;
   /** A secondary inbox that could not be read this run, and why. */
   mailboxErrors?: string[];
+  /** Messages the database refused for a reason other than being a
+   *  duplicate. Left unrecorded so a later run can try again, and
+   *  reported, since the regular run only looks at the newest mail. */
+  storeFailed?: number;
   /** History run: old guest messages still to import after this one.
    *  Zero means the history is all in. */
   historyRemaining?: number;
@@ -391,7 +396,7 @@ async function attributeEmail(input: {
         where: {
           workspaceId: input.workspaceId,
           isArchived: false,
-          renterName: { contains: firstToken },
+          renterName: textContains(firstToken),
         },
         select: {
           id: true,
@@ -1063,7 +1068,16 @@ async function ingestMailbox(input: {
               parsed: null,
             },
           });
-        } catch {
+        } catch (error) {
+          // Only a duplicate is a duplicate. Anything else (a full disk,
+          // a lost connection) is logged and the message left unrecorded,
+          // so the next run reads it again; stopping the whole run would
+          // also skip the pushes for mail already stored above.
+          if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
+            console.error("gmail-inbox: storing message failed", messageId, error);
+            result.storeFailed = (result.storeFailed ?? 0) + 1;
+            continue;
+          }
           result.skippedDuplicate += 1;
           storedKind.set(messageId, attribution.kind);
           continue;
@@ -1085,7 +1099,8 @@ async function ingestMailbox(input: {
     }
     // Not yet looked at, plus new ones found but not downloaded this run.
     // Mail skipped as unclearable is not counted: it never will be.
-    if (input.history) result.historyRemaining = end + (freshTotal - downloaded);
+    // A message the database refused is still to import.
+    if (input.history) result.historyRemaining = end + (freshTotal - downloaded) + (result.storeFailed ?? 0);
 
     // Only once the rows exist: a message moves out of the inbox after
     // TATO has it, never before. A failure here leaves the mail where
@@ -1756,6 +1771,7 @@ export function summarizeGmailSyncResult(result: GmailSyncResult) {
     `reclassified=${result.reclassified}`,
     result.trashed ? `trashed=${result.trashed}` : "",
     result.archived ? `archived=${result.archived}` : "",
+    result.storeFailed ? `storeFailed=${result.storeFailed}` : "",
     result.historyRemaining != null ? `historyRemaining=${result.historyRemaining}` : "",
     result.diskUsedPercent != null ? `disk=${result.diskUsedPercent}%` : "",
     result.historyPaused ? `historyPaused=${result.historyPaused}` : "",

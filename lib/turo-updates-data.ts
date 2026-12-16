@@ -2,6 +2,7 @@ import "server-only";
 
 import type { InboundEmailKind, Prisma } from "@prisma/client";
 
+import { textContains } from "@/lib/db-text";
 import { prisma } from "@/lib/prisma";
 import { readTuroEmailFacts, type TuroEmailFacts } from "@/lib/turo-email-facts";
 import { turoMailRule } from "@/lib/turo-mail-rules";
@@ -125,9 +126,9 @@ export async function loadTuroUpdates(
     ...(q
       ? {
           OR: [
-            { subject: { contains: q } },
-            { guestName: { contains: q } },
-            { bodyText: { contains: q } },
+            { subject: textContains(q) },
+            { guestName: textContains(q) },
+            { bodyText: textContains(q) },
             { vehicle: { plateNumber: { contains: q.toUpperCase() } } },
             { order: { vehicle: { plateNumber: { contains: q.toUpperCase() } } } },
           ],

@@ -1,4 +1,4 @@
-import { OrderSource, OrderStatus, type Vehicle } from "@prisma/client";
+import { OrderSource, OrderStatus, Prisma, type Vehicle } from "@prisma/client";
 import { parse } from "date-fns";
 
 import { syncOrderOwnerLedger } from "@/lib/owner-ledger";
@@ -320,6 +320,44 @@ function csvCancellation(existing: Parameters<typeof cancellationFields>[0] & { 
     cancelledAt: existing.cancelledAt ?? null,
     earningBeforeCancel: existing.earningBeforeCancel ?? fields.earningBeforeCancel,
   };
+}
+
+/**
+ * Create a row's order -- or, when another writer (the mail sync, the
+ * reader) created the same reservation since this row looked it up,
+ * update theirs. On Postgres a unique index on the reservation turns
+ * that race into P2002; without this, the row would fail and the import
+ * report a trip that is in fact on the calendar. Fields the payload only
+ * carried over from a missing `existing` (notes; phone and places the
+ * CSV left blank) are taken from the order found instead. SQLite has no
+ * such index, so there this never catches anything.
+ */
+async function createImportedOrder(payload: Prisma.OrderUncheckedCreateInput, touchedVehicleIds: Set<string>) {
+  try {
+    return await prisma.order.create({ data: payload });
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    const winner = await prisma.order.findFirst({
+      where: { workspaceId: payload.workspaceId, source: OrderSource.turo, externalOrderId: payload.externalOrderId },
+    });
+    if (!winner) throw error;
+    // The row may move the trip to another car: recheck the one it leaves.
+    touchedVehicleIds.add(winner.vehicleId);
+    return prisma.order.update({
+      where: { id: winner.id },
+      data: {
+        ...payload,
+        notes: winner.notes,
+        // The payload fell back to a missing order's price; the winner's
+        // stands when this row has none.
+        totalPrice: payload.totalPrice ?? winner.totalPrice,
+        renterPhone: payload.renterPhone || winner.renterPhone,
+        pickupLocation: payload.pickupLocation || winner.pickupLocation,
+        returnLocation: payload.returnLocation || winner.returnLocation,
+        ...(payload.status === OrderStatus.cancelled ? csvCancellation(winner) : {}),
+      },
+    });
+  }
 }
 
 function parseCsvOrderStatus(value?: string) {
@@ -1292,9 +1330,7 @@ export async function importTuroOrders(input: {
               where: { id: existing.id },
               data: payload,
             })
-          : await prisma.order.create({
-              data: payload,
-            });
+          : await createImportedOrder(payload, touchedVehicleIds);
 
         await syncOrderOwnerLedger(savedCancelledOrder.id);
         touchedVehicleIds.add(vehicle.id);
@@ -1308,9 +1344,7 @@ export async function importTuroOrders(input: {
             where: { id: existing.id },
             data: payload,
           })
-        : await prisma.order.create({
-            data: payload,
-          });
+        : await createImportedOrder(payload, touchedVehicleIds);
 
       await syncOrderOwnerLedger(savedOrder.id);
 

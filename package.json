@@ -17,7 +17,9 @@
     "prisma:seed": "tsx prisma/seed.ts",
     "sync:turo-csv": "tsx --conditions=react-server scripts/sync-turo-csv.ts",
     "notify-hub": "tsx --conditions=react-server scripts/notify-hub.ts",
-    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev --create-only",
+    "db:deploy": "prisma migrate deploy",
+    "db:copy": "tsx scripts/migrate-db.ts",
     "db:reset": "node -e \"if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT || process.env.ALLOW_DESTRUCTIVE_RESET !== 'true') { console.error('Refusing to reset the database. Set ALLOW_DESTRUCTIVE_RESET=true only for intentional local resets.'); process.exit(1); }\" && prisma migrate reset --force"
   },
   "dependencies": {

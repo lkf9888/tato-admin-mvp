@@ -37,7 +37,7 @@ Kevin 12-15：「TATO 迁 Postgres：可以」「开始规划」。车管家接�
 | `app/api/health/route.ts` | `SELECT 1` | 不用改 | 运营·底座 |
 | `lib/prisma.ts` | `PRAGMA ...` | 删掉 | 运营·底座 |
 | `lib/agent-marketing-gate.ts` | `INSERT … ON CONFLICT … RETURNING`，时间按**毫秒数**比较 | 参数换成 `Date`；Postgres 上 `ON CONFLICT` 和 `RETURNING` 都能用 | 运营·底座（`agent-*`） |
-| `lib/agent-marketing.ts` | `json_valid()` / `json_extract()` 从 `sourceMetadata` 只取 `financials` 和 `Trip days` | 改成 Postgres 写法：`CASE WHEN "sourceMetadata" IS JSON THEN ("sourceMetadata"::jsonb) -> 'financials' END`。`IS JSON` 要 PG16 以上，Railway 默认是 16 或 17。隐私规则不变：整行原始数据仍然不出数据库 | 运营·底座（`agent-*`） |
+| `lib/agent-marketing.ts` | `json_valid()` / `json_extract()` 从 `sourceMetadata` 只取 `financials` 和 `Trip days` | 改成 Postgres 写法：`CASE WHEN "sourceMetadata" IS JSON THEN ("sourceMetadata"::jsonb) -> 'financials' END`。`IS JSON` 要 PG16 以上；Railway 的 Postgres 是 18（staging 和生产都是 `postgres-ssl:18`）。隐私规则不变：整行原始数据仍然不出数据库 | 运营·底座（`agent-*`） |
 
 ### 1.3 大小写和文本匹配
 
@@ -120,13 +120,15 @@ SQLite 在进程内，一次查询是微秒级。Postgres 走 Railway 内网，�
 1. 用两份 schema 各生成一个 Prisma client：现在的 SQLite schema 输出到 `node_modules/.prisma/sqlite-client`，新的 Postgres schema 是默认那个。两份 schema 只差 provider。
 2. 目标库先 `prisma migrate deploy`，建好空表。
 3. **外键检查保持开启**。脚本从 Prisma 的 DMMF 读出表之间的依赖，按拓扑顺序导入。自引用和环形依赖分两遍处理：第一遍写入时把那一列置空，全部写完后再逐行补回。不用 `session_replication_role`：它只对当前那条连接生效，Prisma 连接池里的其他连接不受影响，而且恢复之后也不会回头检查已经写进去的孤立记录。
-4. 每批 1,000 行 `createMany` 写入，字段原样照抄（id、createdAt、updatedAt 都保留）。可空 Json 列里的 `null` 用 `Prisma.DbNull` 写入。
+4. 每批 1,000 行 `createMany` 写入，字段原样照抄（id、createdAt、updatedAt 都保留；第二遍补回自引用时也带上原 `updatedAt`）。**整次搬运是目标库上的一个事务**：任何一步失败，目标库仍是空的，同一条命令可以直接重跑。
+   Json 列另外按原文读一遍：区分 JSON 的 `null`（写 `Prisma.JsonNull`）和 SQL 的 NULL（写 `Prisma.DbNull`），Prisma 读出来两者都是 `null`；遇到超过 2^53 的整数直接报错，因为 JavaScript 会把它舍入。
 5. **校验**，任何一项不一致就退出非零，并打出差异：
    - 92 张表全部比对行数和**主键集合**
    - 全量逐行比对：每行按列名排序、DateTime 转成毫秒数、Json 规范化后算哈希，源库和目标库逐表比较
    - 金额合计按**工作区分别**比较（保留两位小数），防止不同工作区的差额互相抵消：`Order.totalPrice`、`Order.depositAmount`、`Order.earningBeforeCancel`、`OrderPayment.amount`、`OwnerLedgerItem.amount`、`Invoice` 各合计列、`InvoiceItem.amount`、`VehiclePayable.amount`、`VehiclePayablePayment.amount`、员工工资和报销金额
    - 有 `updatedAt` 的 63 个模型，`max(updatedAt)` 相等；没有 `updatedAt` 的 29 个靠上面的逐行比对兜底
-   - 外键孤立记录为零
+   - 孤立记录：默认遇到就停。`--orphans=drop` 时，必填外键的行删掉，可空外键置空，每一条写进日志；日志记着这次的源和目标，`verify` 按日志算出目标「应该」长什么样，再逐行比对，多删、少删、多改一列都会报错
+   - 校验通过后 `verify --mark` 在 `DataMigration` 表里记一行。**入口脚本在没有这行的库上拒绝启动**（`scripts/check-data-migration.ts`），所以漏跑或者半途而废的搬运，不会以一个空库、健康检查却是绿的状态上线。全新的空库要显式设 `TATO_FRESH_DATABASE=1`
    - 另外抽 200 笔订单和 50 台车，做业务上的人工比对
 6. 支持反向跑（Postgres → SQLite），作为回滚用。演练时要走完「正向 → 反向 → 再正向」，三次都校验通过。
 
@@ -165,7 +167,10 @@ SQLite 在进程内，一次查询是微秒级。Postgres 走 Railway 内网，�
 ### 2.4 回滚
 
 - **当晚、开放写入之前**（第 3–6 步出问题）：`DATABASE_URL` 改回 `file:/app/data/tato-prod.db`，重新部署 B 之前的版本。SQLite 文件在维护期间没有被写过，零数据损失。
-- **开放写入后 48 小时内**（发现严重问题）：重新开维护模式，用反向脚本把 Postgres 的数据写回一个新的 SQLite 文件，校验后部署回旧版本。这条路要在 staging 演练过一次才算数。
+- **开放写入后 48 小时内**（发现严重问题）：重新开维护模式，在 B 的容器里用反向脚本把 Postgres 的数据写进 `/app/data/tato-rollback.db`（先用 `prisma/sqlite/schema.prisma` `db push` 建表），`verify` 通过后，部署 A（v1.98.5），**`DATABASE_URL` 显式设成 `file:/app/data/tato-rollback.db`**，维护开关先保持 `migrating`，确认后再关。
+  - **不要用 Railway 的 Rollback 按钮**：它把旧镜像和旧变量一起恢复，旧变量指向 `tato-prod.db`，也就是切换前的库。健康检查照样 200，切换后新建的订单和付款却全不在。
+  - 演练要从运行中的应用里读回一条**只在切换后才创建的**记录，才算回滚走通。
+  - 这 48 小时里 schema 不能改（冻结继续），因为反向用的 SQLite client 是从当时的 Postgres schema 派生的，A 启动时又会按 A 的 schema `db push`，两边必须一致。
 - **超过 48 小时**：只修问题，不回滚。车牌唯一（版本 C）要等过了这个期限再上，否则反向回滚会撞上 SQLite 的全局唯一约束。
 - `tato-prod.db`、`tato-prod-final.db` 和 `backups/` 保留 14 天，之后删掉，腾出 volume 空间。
 
@@ -188,14 +193,14 @@ Postgres 上 `db push` 也能跑，但现有的保护机制（不带 `--accept-d
 
 ### 3.2 本地开发
 
-- 每台机器装一个 Postgres（Postgres.app 或 `brew install postgresql@17`），建库 `tato_dev`。`.env.local` 和给 Prisma CLI 的变量里写 `DATABASE_URL="postgresql://localhost:5432/tato_dev"`。
+- 每台机器装一个 Postgres（Postgres.app 或 `brew install postgresql@18`），建库 `tato_dev`。`.env.local` 和给 Prisma CLI 的变量里写 `DATABASE_URL="postgresql://localhost:5432/tato_dev"`。
 - 第一次：`npx prisma migrate deploy`，然后用同一个搬数据脚本把现在的 `prisma/dev.db` 搬进来，演示数据和截图要用的数据都保留。
 - 帮助截图脚本、`.claude/launch.json` 的 dev server 照旧，只是读 Postgres。
 - 单元测试不连数据库（`tests/*.test.ts` 都是纯函数），不受影响。
 
 ### 3.3 CI
 
-- 给 `ci.yml` 加 `services: postgres:17`。
+- 给 `ci.yml` 加 `services: postgres:18`，和 Railway 同版本（备份镜像也是 18：`pg_dump` 不能导出比自己新的服务器）。
 - 新的「schema 能上线」检查，替代 `check-schema-push.sh`：
   1. 在 Postgres 里应用 **main 上已部署的** 迁移
   2. 再应用本次提交新增的迁移（`migrate deploy`），失败就红
@@ -272,6 +277,8 @@ CREATE UNIQUE INDEX "Order_workspaceId_externalOrderId_turo_key"
 | 14 | 中间件读不到运行时的 `TATO_MAINTENANCE` | 维护开关不生效 | staging 上实测：改变量、重启、看 503；不行就把 middleware 换成 Node 运行时（Next 15.5 已支持） |
 | 9 | volume 空间：切换当晚 .db、final 副本、备份同时存在 | 磁盘满（10-19 那次就是这样） | 当晚先看剩余空间，至少要有 3 倍 .db 大小；14 天后清理 |
 | 10 | 只备份了数据库，没备份上传文件；或者 Railway 备份只保留 6 天 | 出事恢复不全 | 数据库和 volume 都开备份，另外 `pg_dump` 到 R2；演练一次联合恢复 |
+| 15 | 回滚时用了 Railway Rollback 按钮 | 回到切换前的旧库，切换后的数据「消失」，表面一切正常 | 2.4 写明手动部署 A 并显式指定 `tato-rollback.db`；演练读回一条切换后才有的记录 |
+| 16 | 搬运或迁移中途失败 | 目标库半满，重跑被拒；`migrate deploy` 失败后每次启动都 P3009 | 搬运是单个事务；入口提示 `migrate resolve --rolled-back`；没有 `DataMigration` 标记不启动 |
 
 ### 各会话要配合改什么、验什么
 

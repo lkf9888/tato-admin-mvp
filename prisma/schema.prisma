@@ -2,8 +2,11 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// Postgres since the move off SQLite (docs/postgres-迁移方案.md). The
+// schema changes through `prisma migrate dev --create-only` and ships as
+// the SQL files in prisma/migrations, applied by `migrate deploy`.
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -387,6 +390,12 @@ model Vehicle {
   @@index([workspaceId])
 }
 
+/// ⚠️ A partial unique index sits on this table that the schema cannot
+/// express: "Order_workspaceId_externalOrderId_turo_key" on
+/// (workspaceId, externalOrderId) WHERE externalOrderId IS NOT NULL AND
+/// source = 'turo' (prisma/migrations/1_order_turo_external_unique, plan
+/// 4b). `migrate dev` will offer to drop it; never let it, and CI refuses
+/// a migration that does.
 model Order {
   workspaceId            String?
   id                     String                  @id @default(cuid())
@@ -3040,4 +3049,15 @@ model VehiclePayablePayment {
   payable     VehiclePayable @relation(fields: [payableId], references: [id], onDelete: Cascade)
 
   @@unique([payableId, dueOn])
+}
+
+/// One row per whole-database move that `scripts/migrate-db.ts verify --mark`
+/// proved row for row ("sqlite-to-postgres"). The entrypoint refuses to run
+/// the bootstrap scripts and serve on a database without it, so a missing
+/// or skipped copy cannot come up looking healthy and empty.
+model DataMigration {
+  id         String   @id
+  verifiedAt DateTime @default(now())
+  source     String
+  rowCount   Int
 }

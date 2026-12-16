@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.99.0 - 2026-12-18
+
+### TATO runs on Postgres
+
+Version B of the Postgres move (docs/postgres-迁移方案.md; the night's steps in docs/postgres-切换当晚.md). Kevin, 12-15: approved the plan; the push to main is the cutover itself, on the night of 12-18.
+
+- **Database**: Prisma's provider is `postgresql`. The schema is created by migrations (`prisma/migrations/0_init`, `1_order_turo_external_unique`, `2_data_migration`) run by `prisma migrate deploy` at every boot; `db push` and `scripts/schema-predeploy.sh` are gone, and the SQLite migrations are kept in `prisma/migrations-sqlite-archive`.
+- **Turo reservations are unique per workspace** in the database: a partial unique index on `Order(workspaceId, externalOrderId) WHERE source = 'turo' AND externalOrderId IS NOT NULL`. Prisma cannot express it, so CI reads it back from Postgres and fails if it is missing or different.
+- **Boot guard** (`scripts/check-data-migration.ts`): the app refuses to start on a database the copier has not verified and marked, so an empty or half-copied database never goes live (`TATO_FRESH_DATABASE=1` for a brand-new install).
+- **Copier** (`scripts/migrate-db.ts`): copies SQLite to Postgres, or back for a rollback, in one transaction, keeping JSON `null` apart from SQL `NULL`, deferring self-references and keeping `updatedAt`; `verify` compares every row's hash and every workspace's money totals, and `--mark` records the result.
+- **Backups**: `backup/` is a cron service that `pg_dump`s the database every night to Cloudflare R2 and checks the upload.
+- **Cutover tools**: `scripts/cutover-smoke.ts` checks the admin pages from inside the container before the site opens; `scripts/db-watermark.ts` proves writes have stopped.
+- CI runs a Postgres 18 service, the version Railway runs, and checks that the migrations apply on top of the deployed ones and match the schema.
+
 ## v1.98.6 - 2026-12-16
 
 ### Plate search in Turo updates finds lowercase plates on Postgres too

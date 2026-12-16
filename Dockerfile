@@ -8,6 +8,9 @@ RUN npm ci
 COPY . .
 
 RUN npx prisma generate
+# The SQLite client scripts/migrate-db.ts reads the old database with (and
+# writes a rollback copy through): generated from the same schema.
+RUN npx tsx scripts/derive-sqlite-schema.ts && npx prisma generate --schema prisma/sqlite/schema.prisma
 RUN npm run build
 RUN chmod +x ./scripts/docker-entrypoint.sh
 

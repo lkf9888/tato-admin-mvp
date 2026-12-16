@@ -9,6 +9,25 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Two empty databases for the migrations check: one to apply them to,
+    # one as `migrate diff`'s shadow (scripts/check-migrations.sh).
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tato
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: tato_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tato"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: "postgresql://tato:ci-only-not-a-secret@localhost:5432/tato_ci"
+      SHADOW_DATABASE_URL: "postgresql://tato:ci-only-not-a-secret@localhost:5432/tato_shadow"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -22,13 +41,15 @@ jobs:
       - run: npm ci
       - run: npx prisma generate
       # ⚠️ The check that was missing when v0.88.0 took the site down for an
-      # hour. Everything else here proves the code compiles; this proves it
-      # can start against the database that already exists.
-      - name: Schema can be deployed onto the running database
+      # hour. Everything else here proves the code compiles; this proves the
+      # migrations apply on top of what is deployed and match the schema.
+      - name: Shadow database for migrate diff
+        run: PGPASSWORD=ci-only-not-a-secret psql -h localhost -U tato -d tato_ci -c 'CREATE DATABASE tato_shadow'
+      - name: Migrations apply onto the running database and match the schema
         env:
           BEFORE_SHA: ${{ github.event.before }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: ./scripts/check-schema-push.sh
+        run: ./scripts/check-migrations.sh
       - name: Launch checklist stays in sync
         run: npm run check:docs
       - name: Traditional Chinese messages are regenerated
@@ -42,5 +63,4 @@ jobs:
       - name: Production build
         run: npm run build
         env:
-          DATABASE_URL: "file:./ci-build.db"
           SESSION_SECRET: "ci-build-only-not-a-real-secret"

@@ -26,7 +26,12 @@ const derived = source
     generator,
     `generator client {\n  provider = "prisma-client-js"\n  output   = "../../node_modules/.prisma/sqlite-client"\n}`,
   )
-  .replace(datasource, `datasource db {\n  provider = "sqlite"\n  url      = env("SQLITE_URL")\n}`);
+  .replace(datasource, `datasource db {\n  provider = "sqlite"\n  url      = env("SQLITE_URL")\n}`)
+  // Bookkeeping of the move, never copied: left out so that a rollback file
+  // has exactly the tables the SQLite version (A) knows. An extra table
+  // would make A's `db push` see data loss and refuse to start.
+  .replace(/\n(\/\/\/[^\n]*\n)*model DataMigration \{[^}]*\}\n?/, "\n");
+if (derived.includes("model DataMigration")) throw new Error("could not leave DataMigration out of the SQLite schema");
 
 mkdirSync(path.resolve("prisma/sqlite"), { recursive: true });
 writeFileSync(

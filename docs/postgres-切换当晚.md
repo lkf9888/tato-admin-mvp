@@ -19,8 +19,8 @@
 
 | # | 事 | 做法 | 校验 |
 | --- | --- | --- | --- |
-| D1 | 生产环境加 Postgres | `railway add -d postgres`（先 `railway environment link production`，做完改回 `pg-staging`） | 区域是 `europe-west4`，和 app 同区；库是空的 |
-| D2 | 生产加 `pg-backup` 定时服务，先不部署 | 变量照 staging：`DATABASE_URL=${{Postgres.DATABASE_URL}}`、`R2_ACCOUNT_ID`、`R2_BUCKET=tato-pg-backups`、`R2_PREFIX=production/`；R2 两个密钥由 Kevin 自己填；cron `30 10 * * *`（温哥华 03:30），失败不重启 | 第 11 步部署并手动跑第一次 |
+| D1 | 生产环境加 Postgres ✅ 12-16 | 已建：服务 `Postgres-SN6x`（`postgres-ssl:18`），区域 `europe-west4`，和 app 同区 | 0 张表，磁盘 46 GB |
+| D2 | 生产加备份定时服务，先不部署 ✅ 12-16 | 已建：服务 `pg-backup-prod`，没有代码来源、没有部署。变量：`DATABASE_URL=${{Postgres-SN6x.DATABASE_URL}}`、`R2_ACCOUNT_ID`、`R2_BUCKET=tato-pg-backups`、`R2_PREFIX=production/`；R2 两个密钥由 Kevin 自己填；cron `30 10 * * *`（温哥华 03:30），失败不重启 | 第 11 步部署并手动跑第一次 |
 | D3 | 准备合并提交，推分支、开 PR **跑 CI，不合并** | `git fetch`；从 `origin/main` 新建 `cutover-merge`，`git merge --no-ff postgres-cutover`，再加一个提交：版本号（以 `origin/main` 为准升一个次版本，例如 1.99.0）+ CHANGELOG；推 `cutover-merge`，对 main 开 PR | PR 上 CI 全绿（含迁移检查）。**生产部署不等 CI**（Railway `checkSuites=false`），所以 CI 必须在当晚之前就绿 |
 | D4 | 维护密钥 | `openssl rand -hex 24`，当晚第 2 步写进 Railway；Kevin 从 Railway 后台看 | — |
 | D5 | 预检 | 生产变量里**没有** `TATO_FRESH_DATABASE`；本机 `railway whoami`、`gh auth status` 都正常；有直接推 main 的权限 | — |
@@ -81,7 +81,7 @@ railway ssh -e production -s tato-admin-mvp "cd /app && npx tsx scripts/sqlite-s
 ### 4. 部署 B（5 分钟）
 
 ```bash
-railway variables -e production -s tato-admin-mvp --skip-deploys --set 'DATABASE_URL=${{Postgres.DATABASE_URL}}'
+railway variables -e production -s tato-admin-mvp --skip-deploys --set 'DATABASE_URL=${{Postgres-SN6x.DATABASE_URL}}'
 railway variables -e production -s tato-admin-mvp --kv | grep -c '^DATABASE_URL=postgres'   # 必须是 1
 railway deployment list -e production -s tato-admin-mvp | head -2                          # 没有排队或新的部署，仍是第 2 步那个
 git push origin cutover-merge:main                                                         # Kevin 白天批的那个 SHA；推 main 就是部署
@@ -182,7 +182,7 @@ gh workflow run gmail-sync.yml -R lkf9888/tato-admin-mvp
 
 ### 11. 次日
 
-- **部署生产的 `pg-backup`**（D2 已建好）：`railway up backup --path-as-root --service pg-backup -e production`。部署完立刻会跑一次，日志里要出现 `uploaded s3://tato-pg-backups/production/…`，R2 里也要能看到这个文件。之后每天 03:30 自动跑。
+- **部署生产的 `pg-backup-prod`**（D2 已建好）：`railway up backup --path-as-root --service pg-backup-prod -e production`。部署完立刻会跑一次，日志里要出现 `uploaded s3://tato-pg-backups/production/…`，R2 里也要能看到这个文件。之后每天 03:30 自动跑。
 - 48 小时观察期内，schema 继续冻结（见方案 2.4）。
 - 14 天后删掉 `tato-prod.db`、`tato-prod-final.db` 和 `backups/`，删之前再问一次 Kevin。
 

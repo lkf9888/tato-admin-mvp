@@ -37,7 +37,7 @@ Kevin 12-15：「TATO 迁 Postgres：可以」「开始规划」。车管家接�
 | `app/api/health/route.ts` | `SELECT 1` | 不用改 | 运营·底座 |
 | `lib/prisma.ts` | `PRAGMA ...` | 删掉 | 运营·底座 |
 | `lib/agent-marketing-gate.ts` | `INSERT … ON CONFLICT … RETURNING`，时间按**毫秒数**比较 | 参数换成 `Date`；Postgres 上 `ON CONFLICT` 和 `RETURNING` 都能用 | 运营·底座（`agent-*`） |
-| `lib/agent-marketing.ts` | `json_valid()` / `json_extract()` 从 `sourceMetadata` 只取 `financials` 和 `Trip days` | 改成 Postgres 写法：`CASE WHEN "sourceMetadata" IS JSON THEN ("sourceMetadata"::jsonb) -> 'financials' END`。`IS JSON` 要 PG16 以上，Railway 默认是 16 或 17。隐私规则不变：整行原始数据仍然不出数据库 | 运营·底座（`agent-*`） |
+| `lib/agent-marketing.ts` | `json_valid()` / `json_extract()` 从 `sourceMetadata` 只取 `financials` 和 `Trip days` | 改成 Postgres 写法：`CASE WHEN "sourceMetadata" IS JSON THEN ("sourceMetadata"::jsonb) -> 'financials' END`。`IS JSON` 要 PG16 以上；Railway 的 Postgres 是 18（staging 和生产都是 `postgres-ssl:18`）。隐私规则不变：整行原始数据仍然不出数据库 | 运营·底座（`agent-*`） |
 
 ### 1.3 大小写和文本匹配
 
@@ -193,14 +193,14 @@ Postgres 上 `db push` 也能跑，但现有的保护机制（不带 `--accept-d
 
 ### 3.2 本地开发
 
-- 每台机器装一个 Postgres（Postgres.app 或 `brew install postgresql@17`），建库 `tato_dev`。`.env.local` 和给 Prisma CLI 的变量里写 `DATABASE_URL="postgresql://localhost:5432/tato_dev"`。
+- 每台机器装一个 Postgres（Postgres.app 或 `brew install postgresql@18`），建库 `tato_dev`。`.env.local` 和给 Prisma CLI 的变量里写 `DATABASE_URL="postgresql://localhost:5432/tato_dev"`。
 - 第一次：`npx prisma migrate deploy`，然后用同一个搬数据脚本把现在的 `prisma/dev.db` 搬进来，演示数据和截图要用的数据都保留。
 - 帮助截图脚本、`.claude/launch.json` 的 dev server 照旧，只是读 Postgres。
 - 单元测试不连数据库（`tests/*.test.ts` 都是纯函数），不受影响。
 
 ### 3.3 CI
 
-- 给 `ci.yml` 加 `services: postgres:17`。
+- 给 `ci.yml` 加 `services: postgres:18`，和 Railway 同版本（备份镜像也是 18：`pg_dump` 不能导出比自己新的服务器）。
 - 新的「schema 能上线」检查，替代 `check-schema-push.sh`：
   1. 在 Postgres 里应用 **main 上已部署的** 迁移
   2. 再应用本次提交新增的迁移（`migrate deploy`），失败就红

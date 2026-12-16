@@ -13,7 +13,7 @@ jobs:
     # one as `migrate diff`'s shadow (scripts/check-migrations.sh).
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_USER: tato
           POSTGRES_PASSWORD: ci-only-not-a-secret

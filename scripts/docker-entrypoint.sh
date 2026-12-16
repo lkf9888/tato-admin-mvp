@@ -48,9 +48,10 @@ mkdir -p "$UPLOAD_ROOT"
 # Backups are Railway's own (Postgres and the volume) plus the daily
 # pg_dump to R2 -- not a copy taken here.
 if ! npx prisma migrate deploy; then
-  echo "Prisma migrations failed. Each migration runs in a transaction, so the failed one left nothing"
-  echo "behind, but it is recorded as failed and every later boot stops here (P3009) until it is resolved:"
-  echo "  fix it, then: npx prisma migrate resolve --rolled-back <migration> and redeploy."
+  echo "Prisma migrations failed. On Postgres a migration is not wrapped in a transaction, so the"
+  echo "failed one may be partly applied; it is recorded as failed and every later boot stops here (P3009)."
+  echo "  Inspect the database, undo or finish the partial change by hand, then:"
+  echo "  npx prisma migrate resolve --rolled-back <migration> (or --applied) and redeploy."
   echo "Never edit a migration that has already been applied."
   exit 1
 fi

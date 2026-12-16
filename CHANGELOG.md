@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.98.6 - 2026-12-16
+
+### Plate search in Turo updates finds lowercase plates on Postgres too
+
+- The plate part of the Turo updates search used `contains` with the query uppercased. That only worked because SQLite's LIKE ignores case; plates are saved as typed (trimmed, look-alike letters folded, not uppercased), so on Postgres a plate stored in lowercase would not be found. It now uses `textContains`, like the rest of that search. Nothing changes on SQLite.
+
 ## v1.98.5 - 2026-12-15
 
 ### A maintenance switch and a checked database snapshot, for the move to Postgres

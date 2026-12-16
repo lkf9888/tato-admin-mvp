@@ -129,8 +129,8 @@ export async function loadTuroUpdates(
             { subject: textContains(q) },
             { guestName: textContains(q) },
             { bodyText: textContains(q) },
-            { vehicle: { plateNumber: { contains: q.toUpperCase() } } },
-            { order: { vehicle: { plateNumber: { contains: q.toUpperCase() } } } },
+            { vehicle: { plateNumber: textContains(q) } },
+            { order: { vehicle: { plateNumber: textContains(q) } } },
           ],
         }
       : {}),

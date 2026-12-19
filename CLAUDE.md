@@ -109,9 +109,7 @@
 ### 其他
 
 - **开工前**看 `git log --oneline -20` 和 `git status`
-- **迁 Postgres 进行中（Kevin 2026-12-15 批准，方案 [`docs/postgres-迁移方案.md`](docs/postgres-迁移方案.md)，运营·底座负责）：**
-  12-17 起到切换完成，除运营·底座外不改 `prisma/schema.prisma`；文本搜索一律用 `lib/db-text.ts` 的 `textContains(q)`，不直接写 `{ contains: q }`；
-  唯一例外的 worktree：运营·底座的 `postgres-cutover` 分支（版本 B），切换当晚合并，别的会话不碰
+- **Postgres 切换后观察期**：12-18 切换，**12-20 23:00 前**除运营·底座外不改 `prisma/schema.prisma`；`postgres-cutover` worktree 切换后由运营·底座清理
 - **同一套计算只写一份。** 需要别处已有的公式就调用它，不要复制。副本会在别的会话改动原版时悄悄偏离
 - **别打断别的会话的 dev server。** 共用一个目录，也就共用一个 `.next`，三件事都会把正在跑的 dev server 弄坏：
   `pkill -f "next dev"`、`rm -rf .next`，以及 `npm run build`（它会覆盖同一个 `.next`）。
@@ -147,13 +145,13 @@
 **日期**
 - 本地日期用本地时间构造。`new Date(Date.UTC(y, m, d))` 在温哥华显示成**前一天**——月历的星期错位就是这么来的
 
-**schema 与部署**
-- 生产是 Railway volume 上的 SQLite。容器启动时 `scripts/docker-entrypoint.sh` 先跑 `scripts/schema-predeploy.sh`，
-  再跑 `prisma db push`（**不带** `--accept-data-loss`），失败就拒绝启动。`prisma/migrations/` 在生产不执行
-- **本地 `db push` 出现 data-loss 警告，就等于生产会启动失败**——哪怕是全 NULL 的新 `@unique` 列
-  （v0.88.0 就是这样让全站 502 了一小时）。做法：把 additive DDL 写进 `scripts/schema-predeploy.sh`，
-  入口和 CI 跑的是同一份。**绝不**给入口加 `--accept-data-loss`；破坏性改动要手写迁移
-- 本地数据库：`DATABASE_URL="file:./dev.db"`（相对 `prisma/` 目录）。Prisma CLI 不读 `.env.local`，要在命令前显式传
+**schema 与部署**（2026-12-18 起生产是 Postgres，v1.99.0；方案 [`docs/postgres-迁移方案.md`](docs/postgres-迁移方案.md)）
+- 生产是 Railway 上的 Postgres 18（服务 `Postgres-SN6x`）。容器启动跑 `prisma migrate deploy`；库里没有「数据已校验」标记就拒绝启动
+- 改 schema 一律 `prisma migrate dev` 生成迁移文件，和 schema 一起提交；**已上线的迁移不能改、不能删**，CI（`scripts/check-migrations.sh`）会拦
+- `Order` 上有一条 schema 写不出来的部分唯一索引（Turo 订单号）：`migrate dev` 生成「删掉它」的 SQL 时要手动删掉那句，CI 也会拦
+- 文本搜索一律用 `lib/db-text.ts` 的 `textContains(q)`——Postgres 的 `contains` 区分大小写，直接写会悄悄搜不到
+- 本地数据库：本机 Postgres，`DATABASE_URL="postgresql://localhost:5432/tato_dev"`（见方案文档）。Prisma CLI 不读 `.env.local`，要在命令前显式传
+- 上传的照片和文件仍在 Railway volume `/app/data`；旧 SQLite（`tato-prod.db`）留作回滚，48 小时内可反向搬回，绝不用 Railway 的 Rollback 按钮
 
 **机密**
 - `android-signing/` 是 APK 签名密钥**唯一的一份**，已 gitignore。绝不提交、绝不重新生成——换了密钥，已装的 App 就再也升级不了

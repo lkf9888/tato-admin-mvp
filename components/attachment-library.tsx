@@ -118,18 +118,19 @@ export function AttachmentLibrary({
   if (kind === "photo") {
     return (
       <>
-        <section className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Phone (mobile design 2026-12, batch 4): two thumbnails a row. */}
+        <section className="grid gap-2.5 max-sm:grid-cols-2 max-sm:gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {items.map((item) => (
             <article key={item.id} className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--surface)]">
-              <a href={item.url} target="_blank" rel="noreferrer" className="block h-36">
+              <a href={item.url} target="_blank" rel="noreferrer" className="block h-36 max-sm:h-28">
                 {item.isVideo ? (
                   <VideoTile />
                 ) : (
                   <Thumb src={item.url} thumb={item.thumbUrl} alt={item.filename ?? "attachment"} />
                 )}
               </a>
-              <div className="space-y-1 px-3 py-2">
-                <p className="truncate text-[12px] font-semibold text-[var(--ink)]">{item.vehicleLabel}</p>
+              <div className="space-y-1 px-3 py-2 max-sm:px-2.5">
+                <p className="truncate text-[12px] font-semibold text-[var(--ink)] max-sm:text-[13px]">{item.vehicleLabel}</p>
                 <p className="truncate text-[11px] text-[var(--ink-soft)]" suppressHydrationWarning>
                   {item.renterName ?? copy.vehicleFile} · {formatDateTime(item.uploadedAt, locale)}
                 </p>
@@ -144,7 +145,24 @@ export function AttachmentLibrary({
 
   return (
     <>
-      <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-white">
+      {/* Phone (mobile design 2026-12, batch 4): one file a row -- name,
+          then car · renter · date; the row opens the file. */}
+      <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] sm:hidden">
+        {items.map((item) => (
+          <li key={item.id} className="border-t border-[var(--line)] first:border-t-0">
+            <a href={item.url} target="_blank" rel="noreferrer" className="tap-press flex min-h-[56px] items-center gap-3 px-3.5 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-medium text-[var(--ink)]">{item.filename ?? "attachment"}</span>
+                <span className="block truncate text-[13px] text-[var(--ink-soft)]" suppressHydrationWarning>
+                  {item.vehicleLabel} · {item.renterName ?? copy.vehicleFile} · {formatDateTime(item.uploadedAt, locale)}
+                </span>
+              </span>
+              <span className="shrink-0 text-[13px] text-[var(--ink-soft)]">{formatSize(item.size)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <section className="overflow-hidden rounded-lg border border-[var(--line)] bg-white max-sm:hidden">
         <div className="grid grid-cols-[1.35fr_1.2fr_0.8fr_0.55fr] gap-2 border-b border-[var(--line)] bg-[var(--surface-muted)] px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ink-soft)]">
           <span>{copy.file}</span>
           <span>{copy.order}</span>

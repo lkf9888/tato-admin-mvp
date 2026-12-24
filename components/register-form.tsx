@@ -154,7 +154,7 @@ export function RegisterForm({ locale }: { locale: Locale }) {
               autoFocus
               autoComplete="one-time-code"
               placeholder={t.codePlaceholder}
-              className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-center text-[18px] font-mono tracking-[0.4em] outline-none"
+              className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 max-sm:rounded-[10px] text-center text-[18px] font-mono tracking-[0.4em] outline-none"
             />
           </label>
 
@@ -174,7 +174,7 @@ export function RegisterForm({ locale }: { locale: Locale }) {
             type="button"
             onClick={handleVerify}
             disabled={isVerifying || code.length < 6}
-            className="w-full rounded-md bg-black px-4 py-3.5 font-medium text-white shadow-[0_16px_34px_rgba(17,19,24,0.16)] transition hover:translate-y-[-1px] hover:bg-[#1a1d24] disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-md bg-black px-4 py-3.5 font-medium max-sm:rounded-[10px] max-sm:text-[15px] text-white shadow-[0_16px_34px_rgba(17,19,24,0.16)] transition hover:translate-y-[-1px] hover:bg-[#1a1d24] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isVerifying ? t.verifying : t.verifyAction}
           </button>
@@ -219,7 +219,7 @@ export function RegisterForm({ locale }: { locale: Locale }) {
             value={name}
             onChange={(event) => setName(event.target.value)}
             autoComplete="name"
-            className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] outline-none"
+            className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] max-sm:rounded-[10px] max-sm:text-[15px] outline-none"
           />
         </label>
 
@@ -230,7 +230,7 @@ export function RegisterForm({ locale }: { locale: Locale }) {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             autoComplete="email"
-            className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] outline-none"
+            className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] max-sm:rounded-[10px] max-sm:text-[15px] outline-none"
           />
         </label>
 
@@ -241,7 +241,7 @@ export function RegisterForm({ locale }: { locale: Locale }) {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             autoComplete="new-password"
-            className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] outline-none"
+            className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] max-sm:rounded-[10px] max-sm:text-[15px] outline-none"
           />
         </label>
 
@@ -257,7 +257,7 @@ export function RegisterForm({ locale }: { locale: Locale }) {
           disabled={
             isSendingCode || !name.trim() || !email.trim() || password.length < 6
           }
-          className="w-full rounded-md bg-black px-4 py-3.5 font-medium text-white shadow-[0_16px_34px_rgba(17,19,24,0.16)] transition hover:translate-y-[-1px] hover:bg-[#1a1d24] disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-md bg-black px-4 py-3.5 font-medium max-sm:rounded-[10px] max-sm:text-[15px] text-white shadow-[0_16px_34px_rgba(17,19,24,0.16)] transition hover:translate-y-[-1px] hover:bg-[#1a1d24] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSendingCode ? t.sendingCode : t.sendCode}
         </button>

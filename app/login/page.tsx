@@ -88,7 +88,7 @@ export default async function LoginPage({
                   <input
                     name="email"
                     type="email"
-                    className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] text-black outline-none transition focus:border-black placeholder:text-black/40"
+                    className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] max-sm:rounded-[10px] max-sm:text-[15px] text-black outline-none transition focus:border-black placeholder:text-black/40"
                   />
                 </label>
                 <label className="block">
@@ -98,7 +98,7 @@ export default async function LoginPage({
                   <input
                     name="password"
                     type="password"
-                    className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] text-black outline-none transition focus:border-black placeholder:text-black/40"
+                    className="w-full rounded-full border border-black/15 bg-white px-4 py-3.5 text-[14px] max-sm:rounded-[10px] max-sm:text-[15px] text-black outline-none transition focus:border-black placeholder:text-black/40"
                   />
                 </label>
 
@@ -116,7 +116,7 @@ export default async function LoginPage({
                   </p>
                 ) : null}
 
-                <button className="w-full rounded-md bg-black px-4 py-3.5 font-medium text-white shadow-[0_16px_34px_rgba(0,0,0,0.18)] transition hover:translate-y-[-1px] hover:bg-black/90">
+                <button className="w-full rounded-md bg-black px-4 py-3.5 font-medium max-sm:rounded-[10px] max-sm:text-[15px] text-white shadow-[0_16px_34px_rgba(0,0,0,0.18)] transition hover:translate-y-[-1px] hover:bg-black/90">
                   {loginMessages.submit}
                 </button>
               </form>

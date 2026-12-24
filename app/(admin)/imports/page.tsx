@@ -295,7 +295,25 @@ export default async function ImportsPage({
           <p className="text-[12px] text-[var(--ink-soft)]">{importMessages.sampleFile}</p>
         </div>
 
-        <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--line)]">
+        {/* Phone: one batch a row instead of a five-column table that
+            scrolls sideways. */}
+        {batches.length > 0 ? (
+          <ul className="mt-3 divide-y divide-[var(--line)] overflow-hidden rounded-[var(--radius-list,12px)] border border-[var(--line)] bg-white lg:hidden">
+            {batches.slice(0, 3).map((batch) => (
+              <li key={batch.id} className="px-3 py-2.5">
+                <p className="truncate text-[15px] font-medium text-[var(--ink)]">{batch.fileName}</p>
+                <p className="mt-0.5 text-[13px] text-[var(--ink-soft)]">
+                  {formatDateTime(batch.importedAt, locale)} · {batch.importedBy}
+                </p>
+                <p className="mt-0.5 text-[13px] tabular-nums text-[var(--ink-mid)]">
+                  {importMessages.table.rows} {batch.totalRows} · {importMessages.table.batchResult(batch.successRows, batch.failedRows)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        <div className="mt-3 hidden overflow-x-auto rounded-lg border border-[var(--line)] lg:block">
           <table className="min-w-full divide-y divide-[var(--line)] text-left text-[12px]">
             <thead className="bg-[var(--surface-muted)]">
               <tr>

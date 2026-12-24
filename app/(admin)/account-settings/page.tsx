@@ -1,6 +1,10 @@
 import { ChevronRight, History, Trash2 } from "lucide-react";
 import Link from "next/link";
 
+import { logoutAction } from "@/app/actions";
+import { ListGroup, ListRowLink } from "@/components/list-row";
+import { MobilePageHeader } from "@/components/mobile-chrome";
+
 import { AccountLoginSecurity } from "@/components/account-login-security";
 import { AppInstallGuide } from "@/components/app-install-guide";
 import { NotificationSettings } from "@/components/notification-settings";
@@ -13,7 +17,10 @@ import { ANDROID_RELEASE, formatBytes } from "@/lib/android-release";
 import { TeamSettings } from "@/components/team-settings";
 import { ASSIGNABLE_SECTIONS, canManageTeam, canOpenPath, parsePageAccess, parseVehicleScope } from "@/lib/access";
 import { requireCurrentAdminContext } from "@/lib/auth";
+import { getWorkspaceBillingSnapshot } from "@/lib/billing";
 import { prisma } from "@/lib/prisma";
+import { cn } from "@/lib/utils";
+import { APP_VERSION_LABEL } from "@/lib/version";
 import { listTeam } from "@/lib/team";
 import { getMessages } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
@@ -28,7 +35,7 @@ type AccountSettingsCopy = ReturnType<typeof getMessages>["accountSettingsPage"]
 export default async function AccountSettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ account?: string }>;
+  searchParams: Promise<{ account?: string; s?: string }>;
 }) {
   const [{ locale, messages }, { user, workspace }, params] = await Promise.all([
     getI18n(),
@@ -72,6 +79,19 @@ export default async function AccountSettingsPage({
   const connectStatus = summarizeConnectStatus(connectSnapshot);
   const isStripeConfigured = isStripeConnectConfigured();
   const notice = getAccountSettingsNotice(params.account, t);
+  // The phone (mobile design 2026-12, batch 4): a grouped list with the
+  // current value on the right, HostHub style; a row opens its section
+  // alone (?s=profile), or the page it stands for. The desktop keeps the
+  // whole page of open forms.
+  const phoneSection = PHONE_SECTIONS.find((key) => key === params.s) ?? null;
+  const onPhone = (key: PhoneSection) => (phoneSection === key ? "" : "max-sm:hidden");
+  const p = t.phone;
+  const [trashCount, billing] = await Promise.all([
+    canOpenPath(user, "/trash")
+      ? prisma.order.count({ where: { workspaceId: workspace.id, isArchived: true } })
+      : Promise.resolve(0),
+    isOwner ? getWorkspaceBillingSnapshot() : Promise.resolve(null),
+  ]);
   const records = [
     { href: "/activity", title: messages.shell.nav.activity, copy: t.activityCopy, Icon: History },
     { href: "/trash", title: messages.shell.nav.trash, copy: t.trashCopy, Icon: Trash2 },
@@ -90,7 +110,62 @@ export default async function AccountSettingsPage({
     <div className="space-y-3">
       {/* The page is named in the sidebar; which account this is, is not. */}
       <h1 className="sr-only">{t.title}</h1>
-      <p className="text-[12px] text-[var(--ink-soft)]">
+      <MobilePageHeader title={phoneSection ? p.sections[phoneSection] : p.title} />
+      {phoneSection ? (
+        <Link href="/account-settings" className="text-[15px] text-[var(--ink-soft)] sm:hidden">
+          ‹ {p.title}
+        </Link>
+      ) : (
+        <div className="space-y-4 sm:hidden">
+          <ListGroup>
+            <ListRowLink href="/account-settings?s=profile" title={workspace.name} subtitle={user.email} />
+          </ListGroup>
+          <ListGroup title={p.groupAccount}>
+            <ListRowLink href="/account-settings?s=profile" title={p.sections.profile} />
+            <ListRowLink href="/account-settings?s=security" title={p.sections.security} />
+            {team ? (
+              <ListRowLink href="/account-settings?s=team" title={p.sections.team} trailing={team.members.length} />
+            ) : null}
+            <ListRowLink href="/account-settings?s=notifications" title={p.sections.notifications} />
+            <ListRowLink href="/account-settings?s=app" title={p.sections.app} />
+          </ListGroup>
+          {isOwner ? (
+            <ListGroup title={p.groupMoney}>
+              <ListRowLink href="/account-settings?s=stripe" title={p.sections.stripe} trailing={statusLabel} />
+              {billing ? (
+                <ListRowLink
+                  href="/billing"
+                  title={messages.shell.nav.billing}
+                  trailing={p.billingValue(billing.currentVehicleCount, billing.allowedVehicleCount)}
+                />
+              ) : null}
+              {canOpenPath(user, "/invoices") ? (
+                <ListRowLink href="/invoices" title={messages.shell.nav.invoices} />
+              ) : null}
+            </ListGroup>
+          ) : null}
+          <ListGroup title={p.groupData}>
+            <ListRowLink href="/agent#api" title={p.apiRow} />
+            {records.map((record) => (
+              <ListRowLink
+                key={record.href}
+                href={record.href}
+                title={record.title}
+                trailing={record.href === "/trash" && trashCount > 0 ? trashCount : undefined}
+              />
+            ))}
+          </ListGroup>
+          <form action={logoutAction}>
+            <button className="tap-press h-11 w-full rounded-[10px] border border-[var(--line)] bg-[var(--surface)] text-[15px] font-medium text-[var(--ink)]">
+              {messages.shell.signOut}
+            </button>
+          </form>
+          <p className="text-center text-[12px] text-[var(--ink-soft)]">
+            {messages.shell.versionLabel} {APP_VERSION_LABEL}
+          </p>
+        </div>
+      )}
+      <p className="text-[12px] text-[var(--ink-soft)] max-sm:hidden">
         {workspace.name} · {user.email}
       </p>
 
@@ -106,7 +181,8 @@ export default async function AccountSettingsPage({
         </section>
       ) : null}
 
-      <div className="grid gap-3 xl:grid-cols-2">
+      <div className={cn("grid gap-3 xl:grid-cols-2", phoneSection ? "" : "max-sm:hidden")}>
+        <div className={onPhone("profile")}>
         <SettingsCard title={t.profileTitle} copy={t.profileCopy}>
           <form action={updateAccountProfileAction} className="grid gap-3 sm:grid-cols-2">
             <label className="block min-w-0">
@@ -146,10 +222,14 @@ export default async function AccountSettingsPage({
             </div>
           </form>
         </SettingsCard>
+        </div>
 
-        <AccountLoginSecurity currentEmail={user.email} locale={locale} />
+        <div className={onPhone("security")}>
+          <AccountLoginSecurity currentEmail={user.email} locale={locale} />
+        </div>
 
         {isOwner ? (
+        <div className={onPhone("stripe")}>
         <SettingsCard title={t.stripeTitle} copy={t.stripeCopy}>
           <div className="mb-3 rounded-md border border-[var(--line)] bg-[var(--surface-muted)] px-3 py-2 text-[12px] text-[var(--ink-soft)]">
             {isStripeConfigured ? t.stripeConfigured : t.stripeNotConfigured}
@@ -209,14 +289,17 @@ export default async function AccountSettingsPage({
             </div>
           </form>
         </SettingsCard>
+        </div>
         ) : null}
       </div>
 
-      <NotificationSettings locale={locale} />
+      <div className={onPhone("notifications")}>
+        <NotificationSettings locale={locale} />
+      </div>
       <ScrollToHash />
 
       {team ? (
-        <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-3 sm:px-4">
+        <section className={cn("rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-3 sm:px-4", onPhone("team"))}>
           <h2 className="text-[1rem] font-semibold text-[var(--ink)]">{t.team.title}</h2>
           <p className="mb-3 mt-1.5 max-w-3xl text-[12px] leading-5 text-[var(--ink-soft)]">{t.team.copy}</p>
           <TeamSettings
@@ -251,7 +334,7 @@ export default async function AccountSettingsPage({
       {/* The activity log and the trash: looked at when something has
           gone wrong, not every day, so they left the sidebar for here. */}
       {records.length > 0 ? (
-        <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-3 sm:px-4">
+        <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-3 max-sm:hidden sm:px-4">
           <h2 className="text-[1rem] font-semibold text-[var(--ink)]">{t.recordsTitle}</h2>
           <ul className="mt-3 grid gap-2 sm:grid-cols-2">
             {records.map((record) => (
@@ -273,7 +356,7 @@ export default async function AccountSettingsPage({
         </section>
       ) : null}
 
-      <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-3 sm:px-4">
+      <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-3 max-sm:hidden sm:px-4">
         <h2 className="text-[1rem] font-semibold text-[var(--ink)]">{t.apiAccessTitle}</h2>
         <p className="mt-1.5 max-w-3xl text-[12px] leading-5 text-[var(--ink-soft)]">{t.apiAccessCopy}</p>
         <Link href="/agent#api" className="btn-secondary mt-3 inline-flex">
@@ -281,6 +364,7 @@ export default async function AccountSettingsPage({
         </Link>
       </section>
 
+      <div className={onPhone("app")}>
       <AppInstallGuide
         locale={locale}
         android={
@@ -293,9 +377,13 @@ export default async function AccountSettingsPage({
             : null
         }
       />
+      </div>
     </div>
   );
 }
+
+const PHONE_SECTIONS = ["profile", "security", "team", "notifications", "app", "stripe"] as const;
+type PhoneSection = (typeof PHONE_SECTIONS)[number];
 
 function SettingsCard({
   title,

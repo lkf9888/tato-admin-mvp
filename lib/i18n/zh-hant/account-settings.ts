@@ -185,5 +185,21 @@ export const accountSettingsMessages = {
       ledgerResyncNotice:
         "儲存不會改寫已有的對帳單。現有分帳行會保持當前金額，直到你對該車主執行一次重新同步——所以已經結算過的月份不會在你不知情的情況下變動。",
       ledgerSaved: "分帳規則已儲存。",
+      phone: {
+        title: "設定",
+        groupAccount: "帳號",
+        groupMoney: "錢",
+        groupData: "資料",
+        sections: {
+          profile: "公司資料",
+          security: "登入與安全",
+          team: "團隊成員",
+          notifications: "通知",
+          app: "安裝 App",
+          stripe: "收款帳戶",
+        },
+        apiRow: "API 令牌與 Turo 讀取器",
+        billingValue: (used: number, allowed: number) => `${used} 台 · 額度 ${allowed}`,
+      },
     },
   } as const;

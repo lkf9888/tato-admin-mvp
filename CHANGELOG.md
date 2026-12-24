@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.105.0 - 2026-12-24
+
+### Phones, batch 4: settings, records and the shared pages
+
+The last batch of the phone redesign's web pages. Kevin, 12-24: 「批准第 4 批」. Phone widths only; desktop layouts are unchanged, and no sign-in, access or billing logic changed.
+
+**Settings and system pages** (operations):
+- **Settings**: a grouped list with the current value on the right (account / money / data), sign out and the version at the foot. A row opens its own section alone (`?s=profile` and so on), or the page it stands for: billing, invoices, API tokens, activity, trash.
+- **Activity log**: one sentence an entry (what, then who and when); entity types, internal ids and raw metadata stay on the desktop.
+- Trash, activity and API tokens name themselves on the phone's top bar (they read "TATO", and /agent read 客人消息).
+- 404 and no-access: 15px text and a full-width 44px button.
+- Sign-in, sign-up and password reset: inputs and buttons share the 10px corner.
+
+**Records** (operations, condition photos):
+- Condition photos, photos and contract files share one segment row and one entry in More (车况与照片).
+- Photos: the filters are two short rows and the photos sit two a row. Contract files: one file a row.
+- Condition photos: the trips still waiting come first, and the ones whose window has closed fold into one row. A record's photos sit two a row on a phone, with the details folded.
+
+**Money and the pages others open** (operations):
+- **Invoices and receipts**: one document a row (who, number and date, amount and status); a tap opens its actions; ＋ makes an invoice or a receipt.
+- **Owner share page**: the balance on top, three segments, one line an entry with the amount always on screen; the date range folds away, and an automatic entry no longer repeats itself in its note.
+- **Staff page**: the header is one line; each job has two big buttons (photos, done), with edit and give-back behind ⋯; the pinned note and the calendar link move into the page.
+
+**Imports** (sync): one batch a row instead of a five-column table.
+
 ## v1.104.0 - 2026-12-24
 
 ### Phones, batch 3: the rental site, contracts and payouts

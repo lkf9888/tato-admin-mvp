@@ -268,12 +268,16 @@ export function OwnerPublicShareView({
   }
 
   return (
-    <main className="min-h-screen bg-[var(--page)] px-4 py-8 sm:px-6">
-      <div className="mx-auto max-w-[1500px] space-y-6">
-        <header className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+    <main className="min-h-screen bg-[var(--page)] px-4 py-8 max-sm:px-3 max-sm:py-4 sm:px-6">
+      {/* Phone (mobile design 2026-12, batch 4): the name and the language
+          on one line, the balance, then three segments; the ledger is one
+          line per entry with the amount always on screen, and the date
+          range folds away. */}
+      <div className="mx-auto max-w-[1500px] space-y-6 max-sm:space-y-3">
+        <header className="flex flex-col gap-5 max-sm:flex-row max-sm:items-center max-sm:justify-between max-sm:gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-3xl font-semibold tracking-tight text-[var(--ink)]">{owner.name}</h1>
-            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-[var(--ink-soft)]">
+            <h1 className="text-3xl font-semibold tracking-tight text-[var(--ink)] max-sm:truncate max-sm:text-[20px]">{owner.name}</h1>
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-[var(--ink-soft)] max-sm:hidden">
               {vehicles.length > 0 ? (
                 vehicles.map((vehicle) => (
                   <span key={vehicle.id} className="inline-flex items-center gap-1.5">
@@ -286,11 +290,11 @@ export function OwnerPublicShareView({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-blue-500" aria-hidden>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-sm text-blue-500 max-sm:hidden" aria-hidden>
               ◎
             </span>
-            <div className="w-40">
+            <div className="w-40 max-sm:w-32">
               <SearchableSelect
                 value={locale}
                 onChange={changeLanguage}
@@ -307,15 +311,21 @@ export function OwnerPublicShareView({
           </div>
         </header>
 
-        <nav className="flex gap-6 border-b border-[var(--line)] text-sm font-medium">
+        {activeTab !== "calendar" ? (
+          <div className="sm:hidden">
+            <BalancePanel labels={labels} locale={locale} totalBalance={totalBalance} />
+          </div>
+        ) : null}
+
+        <nav className="flex gap-6 border-b border-[var(--line)] text-sm font-medium max-sm:grid max-sm:grid-cols-3 max-sm:gap-1 max-sm:rounded-[10px] max-sm:border max-sm:bg-[var(--surface)] max-sm:p-1">
           {(["ledger", "statements", "calendar"] as ShareTab[]).map((tab) => (
             <Link
               key={tab}
               href={hrefFor(tab)}
               className={cn(
-                "border-b-2 px-1 pb-3 pt-1",
+                "border-b-2 px-1 pb-3 pt-1 max-sm:flex max-sm:h-10 max-sm:items-center max-sm:justify-center max-sm:rounded-[8px] max-sm:border-b-0 max-sm:p-0 max-sm:text-[15px]",
                 activeTab === tab
-                  ? "border-neutral-950 text-[var(--ink)]"
+                  ? "border-neutral-950 text-[var(--ink)] max-sm:bg-[var(--ink)] max-sm:text-white"
                   : "border-transparent text-[var(--ink-soft)] hover:text-[var(--ink)]",
               )}
             >
@@ -342,7 +352,9 @@ export function OwnerPublicShareView({
           />
         ) : (
           <>
-            <BalancePanel labels={labels} locale={locale} totalBalance={totalBalance} />
+            <div className="max-sm:hidden">
+              <BalancePanel labels={labels} locale={locale} totalBalance={totalBalance} />
+            </div>
 
             {activeTab === "ledger" ? (
               <>
@@ -412,12 +424,12 @@ function BalancePanel({
   return (
     <section
       className={cn(
-        "card border-yellow-200 bg-yellow-50 p-5",
+        "card border-yellow-200 bg-yellow-50 p-5 max-sm:rounded-[12px] max-sm:p-4",
         Math.abs(totalBalance) < 0.005 ? "border-[var(--line)] bg-white" : "",
       )}
     >
       <div className="text-sm text-[var(--ink-soft)]">{labels.currentBalance}</div>
-      <div className="mt-1 text-4xl font-semibold tabular-nums">
+      <div className="mt-1 text-4xl font-semibold tabular-nums max-sm:text-[28px]">
         {formatCurrency(Math.abs(totalBalance), locale)}
       </div>
       <div className="mt-2 text-sm text-[var(--ink-mid)]">
@@ -441,8 +453,58 @@ function DateFilters({
   onDateTo: (value: string) => void;
 }) {
   const active = Boolean(dateFrom || dateTo);
+  const fields = (
+    <>
+      <label className="inline-flex items-center gap-2 text-sm text-[var(--ink-soft)] max-sm:grid max-sm:gap-1 max-sm:text-[13px]">
+        {labels.dateFrom}
+        <input
+          type="date"
+          className="input h-10 w-40 text-sm max-sm:h-11 max-sm:w-full"
+          value={dateFrom}
+          max={dateTo || undefined}
+          onChange={(event) => onDateFrom(event.target.value)}
+        />
+      </label>
+      <label className="inline-flex items-center gap-2 text-sm text-[var(--ink-soft)] max-sm:grid max-sm:gap-1 max-sm:text-[13px]">
+        {labels.dateTo}
+        <input
+          type="date"
+          className="input h-10 w-40 text-sm max-sm:h-11 max-sm:w-full"
+          value={dateTo}
+          min={dateFrom || undefined}
+          onChange={(event) => onDateTo(event.target.value)}
+        />
+      </label>
+    </>
+  );
   return (
-    <section className="card flex flex-wrap items-center gap-2 p-3">
+    <>
+    <details className="card overflow-hidden rounded-[12px] sm:hidden" open={active}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3.5 text-[15px] text-[var(--ink)]">
+        <span>
+          {labels.dateFrom} – {labels.dateTo}
+        </span>
+        <span className="text-[13px] text-[var(--ink-soft)]">
+          {active ? `${dateFrom || "…"} → ${dateTo || "…"}` : "›"}
+        </span>
+      </summary>
+      <div className="grid grid-cols-2 gap-2 border-t border-[var(--line)] p-3">
+        {fields}
+        {active ? (
+          <button
+            type="button"
+            className="btn-secondary col-span-2 h-11"
+            onClick={() => {
+              onDateFrom("");
+              onDateTo("");
+            }}
+          >
+            {labels.clear}
+          </button>
+        ) : null}
+      </div>
+    </details>
+    <section className="card flex flex-wrap items-center gap-2 p-3 max-sm:hidden">
       <label className="inline-flex items-center gap-2 text-sm text-[var(--ink-soft)]">
         {labels.dateFrom}
         <input
@@ -476,6 +538,7 @@ function DateFilters({
         </button>
       ) : null}
     </section>
+    </>
   );
 }
 
@@ -493,7 +556,36 @@ function LedgerTable({
   }
 
   return (
-    <section className="card overflow-x-auto">
+    <>
+    <ul className="card divide-y divide-[var(--line)] overflow-hidden rounded-[12px] sm:hidden">
+      {rows.map((item) => (
+        <li key={item.id} className="px-3.5 py-2.5">
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[15px] font-medium text-[var(--ink)]">
+                {labels.kindLabels[item.kind]}
+                {item.vehicle ? ` · ${item.vehicle.plateNumber}` : ""}
+              </p>
+              <p className="truncate text-[13px] text-[var(--ink-soft)]">
+                {formatDate(item.occurredAt, locale)}
+                {item.order ? ` · ${item.order.renterName}` : ""}
+              </p>
+              {/* An automatic line's note repeats the row (kind, renter,
+                  car); only a hand-written one adds anything. */}
+              {item.note && !item.isAuto ? (
+                <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-[13px] text-[var(--ink-mid)]">{item.note}</p>
+              ) : null}
+            </div>
+            <span className={cn("shrink-0 text-[15px] font-semibold tabular-nums", amountClass(item.amount))}>
+              {item.amount > 0 ? "+" : ""}
+              {formatCurrency(item.amount, locale)}
+            </span>
+          </div>
+          <ReceiptPreviewList receipts={item.receipts} label={labels.receipts} compact />
+        </li>
+      ))}
+    </ul>
+    <section className="card overflow-x-auto max-sm:hidden">
       <table className="w-full min-w-[900px] text-sm">
         <thead className="bg-[var(--surface-muted)]">
           <tr className="text-left">
@@ -527,6 +619,7 @@ function LedgerTable({
         </tbody>
       </table>
     </section>
+    </>
   );
 }
 

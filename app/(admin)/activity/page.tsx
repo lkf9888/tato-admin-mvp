@@ -290,13 +290,19 @@ export default async function ActivityPage({
                 : null;
 
               return (
-                <li key={row.id} className="px-4 py-4 sm:px-5">
+                <li key={row.id} className="px-4 py-4 max-sm:px-3.5 max-sm:py-3 sm:px-5">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
-                      <p className="font-semibold text-[14px] text-[color:var(--ink)] sm:text-[15px]">
+                      <p className="font-semibold text-[15px] text-[color:var(--ink)]">
                         {getActivityActionLabel(row.action, locale)}
                       </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[color:var(--ink-soft)]">
+                      {/* Phone (mobile design 2026-12, batch 4): one sentence
+                          -- who, and when. The entity type and its internal
+                          id mean nothing to the person reading. */}
+                      <p className="mt-0.5 text-[13px] text-[color:var(--ink-soft)] sm:hidden">
+                        {row.actor || t.row.anonymousActor} · {formatDateTime(row.createdAt, locale)}
+                      </p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[color:var(--ink-soft)] max-sm:hidden">
                         <span>
                           <span className="text-[color:var(--ink-soft)]/70">{t.row.actorPrefix}: </span>
                           <span className="font-medium text-[color:var(--ink)]">
@@ -317,13 +323,13 @@ export default async function ActivityPage({
                         </span>
                       </div>
                     </div>
-                    <p className="shrink-0 text-[11px] tabular-nums text-[color:var(--ink-soft)] sm:text-[12px]">
+                    <p className="shrink-0 text-[11px] tabular-nums text-[color:var(--ink-soft)] max-sm:hidden sm:text-[12px]">
                       {formatDateTime(row.createdAt, locale)}
                     </p>
                   </div>
 
                   {metadata ? (
-                    <details className="mt-2.5">
+                    <details className="mt-2.5 max-sm:hidden">
                       <summary className="cursor-pointer text-[11px] font-semibold uppercase tracking-[0.14em] text-[color:var(--ink-soft)] hover:text-[color:var(--ink)]">
                         {t.row.viewMetadata}
                       </summary>

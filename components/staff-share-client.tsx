@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Circle,
   ImagePlus,
+  MoreHorizontal,
   Pencil,
   RotateCcw,
   Upload,
@@ -13,6 +14,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 
+import { MobileActionSheet } from "@/components/mobile-chrome";
 import { StaffPayoutView } from "@/components/staff-payout-view";
 import type { Locale } from "@/lib/i18n";
 import type { StaffPayoutDetail } from "@/lib/staff-payout";
@@ -399,9 +401,32 @@ export function StaffShareClient({
 
   return (
     <main className="min-h-screen bg-[var(--surface-muted)] text-[var(--ink)]">
-      <header className="sticky top-0 z-20 border-b border-neutral-800 bg-[var(--ink)] px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-white">
+      {/* Phone (mobile design 2026-12, batch 4): the header is one line --
+          name, role, language -- instead of a sixth of the screen; the
+          calendar link and the pinned note move into the page, light. */}
+      <header className="sticky top-0 z-20 border-b border-neutral-800 bg-[var(--ink)] px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-white max-sm:px-3 max-sm:pb-2.5 max-sm:pt-[max(0.625rem,env(safe-area-inset-top))]">
         <div className="mx-auto max-w-2xl">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 sm:hidden">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: staff.color }} />
+            <p className="min-w-0 flex-1 truncate">
+              <span className="text-[17px] font-semibold">{staff.name}</span>
+              {staff.role ? <span className="ml-2 text-[13px] text-neutral-300">{staff.role}</span> : null}
+            </p>
+            <div className="flex shrink-0 overflow-hidden rounded-md border border-white/15 bg-white/5 p-0.5" aria-label={labels.language}>
+              {(["zh", "en"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`relative min-h-8 px-2.5 text-[13px] font-semibold after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-[''] ${activeLocale === value ? "bg-white text-[var(--ink)]" : "text-neutral-300"}`}
+                  aria-pressed={activeLocale === value}
+                  onClick={() => chooseLocale(value)}
+                >
+                  {value === "zh" ? "中文" : "EN"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-3 max-sm:hidden">
             <p className="text-xs font-semibold text-[var(--ink-soft)]">{labels.kicker}</p>
             <div className="flex shrink-0 overflow-hidden rounded-md border border-white/15 bg-white/5 p-0.5" aria-label={labels.language}>
               <button
@@ -422,16 +447,18 @@ export function StaffShareClient({
               </button>
             </div>
           </div>
-          <div className="mt-2 flex items-start gap-3">
+          <div className="mt-2 flex items-start gap-3 max-sm:hidden">
             <span className="mt-1 h-3 w-3 rounded-full" style={{ backgroundColor: staff.color }} />
             <div className="min-w-0">
               <h1 className="truncate text-2xl font-semibold">{staff.name}</h1>
               <p className="text-sm text-neutral-300">{staff.role || labels.subtitle}</p>
             </div>
           </div>
-          <CalendarSubscribe token={token} labels={labels} />
+          <div className="max-sm:hidden">
+            <CalendarSubscribe token={token} labels={labels} />
+          </div>
           {staff.miniProgramCode || staff.pinnedMessage ? (
-            <div className="mt-3 overflow-hidden rounded-md border border-white/10 bg-white/10 text-sm text-neutral-100">
+            <div className="mt-3 overflow-hidden rounded-md border border-white/10 bg-white/10 text-sm text-neutral-100 max-sm:hidden">
               <button
                 type="button"
                 className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left"
@@ -462,7 +489,23 @@ export function StaffShareClient({
         </div>
       </header>
 
-      <div className="mx-auto max-w-2xl space-y-4 px-3 py-4">
+      <div className="mx-auto max-w-2xl space-y-4 px-3 py-4 max-sm:space-y-3 max-sm:py-3">
+        {staff.pinnedMessage || staff.miniProgramCode ? (
+          <div className="rounded-[12px] border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[13px] leading-5 text-amber-900 sm:hidden">
+            {staff.pinnedMessage ? (
+              <p>
+                <span className="font-semibold">{labels.pinned}: </span>
+                {staff.pinnedMessage}
+              </p>
+            ) : null}
+            {staff.miniProgramCode ? (
+              <p>
+                <span className="font-semibold">{labels.miniProgramCode}: </span>
+                <span className="font-mono tracking-[0.18em]">{staff.miniProgramCode}</span>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         {income ? (
           <div className="flex gap-1 rounded-md border border-[var(--line)] bg-white p-0.5" role="tablist">
             {(["tasks", "income"] as const).map((key) => (
@@ -472,7 +515,7 @@ export function StaffShareClient({
                 role="tab"
                 aria-selected={view === key}
                 onClick={() => setView(key)}
-                className={`min-h-9 flex-1 rounded-[5px] px-3 text-sm font-semibold ${
+                className={`min-h-9 flex-1 rounded-[5px] px-3 text-sm font-semibold max-sm:min-h-10 max-sm:text-[15px] ${
                   view === key ? "bg-[var(--ink)] text-white" : "text-[var(--ink-soft)]"
                 }`}
               >
@@ -592,6 +635,10 @@ export function StaffShareClient({
         ) : null}
         </>
         )}
+        {/* Phone: the calendar link, at the foot instead of the header. */}
+        <div className="rounded-[12px] bg-[var(--ink)] px-3 pb-3 sm:hidden">
+          <CalendarSubscribe token={token} labels={labels} />
+        </div>
       </div>
 
       {editingTask ? (
@@ -669,6 +716,7 @@ function TaskCard({
   const handoverKind =
     task.category === "order_pickup" ? "pickup" : task.category === "order_return" ? "return" : null;
   const [handoverOpen, setHandoverOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [completeAfterSpot, setCompleteAfterSpot] = useState(false);
   const complete = () => {
     if (task.status !== "done" && handoverKind === "pickup" && task.order && !task.order.pickupSpot) {
@@ -754,7 +802,51 @@ function TaskCard({
           />
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-4 gap-1.5">
+      {/* Phone: the two things a job asks for, big -- photos and done; give
+          back and edit go behind ⋯. */}
+      {!cancelled ? (
+        <div className="mt-3 grid grid-cols-[1fr_1fr_44px] gap-2 sm:hidden">
+          <button
+            type="button"
+            className="flex h-11 items-center justify-center gap-1.5 rounded-[10px] border border-[var(--line-strong)] bg-white whitespace-nowrap px-2 text-[15px] font-semibold text-[var(--ink)]"
+            onClick={() => uploadInputRef.current?.click()}
+          >
+            <Upload className="h-4 w-4" aria-hidden />
+            {labels.uploadPhotos}
+          </button>
+          <button
+            type="button"
+            className={`flex h-11 items-center justify-center gap-1.5 rounded-[10px] whitespace-nowrap px-2 text-[15px] font-semibold ${
+              task.status === "done"
+                ? "border border-[var(--line-strong)] bg-white text-[var(--ink)]"
+                : "bg-[var(--ink)] text-white"
+            }`}
+            onClick={complete}
+          >
+            {task.status === "done" ? <Circle className="h-4 w-4" aria-hidden /> : <CheckCircle2 className="h-4 w-4" aria-hidden />}
+            {task.status === "done" ? labels.reopen : labels.complete}
+          </button>
+          <button
+            type="button"
+            aria-label={`${labels.edit} / ${labels.unassign}`}
+            className="flex h-11 items-center justify-center rounded-[10px] border border-[var(--line-strong)] bg-white text-[var(--ink)]"
+            onClick={() => setMenuOpen(true)}
+          >
+            <MoreHorizontal className="h-5 w-5" aria-hidden />
+          </button>
+          <MobileActionSheet
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            title={getDisplayTaskTitle(task, labels)}
+            cancelLabel={labels.cancel}
+            actions={[
+              { label: labels.edit, onClick: () => onEdit(task) },
+              ...(!closed ? [{ label: labels.unassign, onClick: () => onUnassign(task) }] : []),
+            ]}
+          />
+        </div>
+      ) : null}
+      <div className="mt-3 grid grid-cols-4 gap-1.5 max-sm:hidden">
         {!closed ? (
           <button className="mobile-action min-h-10 flex-col gap-0.5 px-1 py-1 text-[11px] leading-tight border-[var(--line-strong)] bg-[var(--surface-muted)] text-[var(--ink-mid)]" onClick={() => onUnassign(task)}>
             <RotateCcw className="h-4 w-4" />

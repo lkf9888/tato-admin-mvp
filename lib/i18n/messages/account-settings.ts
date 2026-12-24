@@ -186,6 +186,22 @@ export const accountSettingsMessages = {
       ledgerResyncNotice:
         "Saving does not rewrite past statements. Existing ledger rows keep their current amounts until you resync that owner — so a month you have already settled will not change underneath you.",
       ledgerSaved: "Revenue split saved.",
+      phone: {
+        title: "Settings",
+        groupAccount: "Account",
+        groupMoney: "Money",
+        groupData: "Data",
+        sections: {
+          profile: "Company profile",
+          security: "Login & security",
+          team: "Team members",
+          notifications: "Notifications",
+          app: "Install the app",
+          stripe: "Payout account",
+        },
+        apiRow: "API tokens & Turo reader",
+        billingValue: (used: number, allowed: number) => `${used} cars · ${allowed} allowed`,
+      },
     },
   },
   zh: {
@@ -372,6 +388,22 @@ export const accountSettingsMessages = {
       ledgerResyncNotice:
         "保存不会改写已有的对账单。现有分账行会保持当前金额，直到你对该车主执行一次重新同步——所以已经结算过的月份不会在你不知情的情况下变动。",
       ledgerSaved: "分账规则已保存。",
+      phone: {
+        title: "设置",
+        groupAccount: "账号",
+        groupMoney: "钱",
+        groupData: "数据",
+        sections: {
+          profile: "公司资料",
+          security: "登录与安全",
+          team: "团队成员",
+          notifications: "通知",
+          app: "安装 App",
+          stripe: "收款账户",
+        },
+        apiRow: "API 令牌与 Turo 读取器",
+        billingValue: (used: number, allowed: number) => `${used} 台 · 额度 ${allowed}`,
+      },
     },
   },
 } as const;

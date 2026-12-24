@@ -79,9 +79,12 @@ export default async function DocumentsPage({
     <div className="space-y-3">
       <h1 className="sr-only">{copy.title}</h1>
 
-      <form className="grid gap-2 rounded-lg border border-[var(--line)] bg-white p-3 text-sm sm:grid-cols-[12rem_minmax(0,1fr)_auto]">
-        <label className="block">
-          <span className="label">{copy.filterLabel}</span>
+      {/* Phone (mobile design 2026-12, batch 4): no labels, the search
+          and its button on one line, the vehicle under them -- two short
+          rows instead of a form filling the first screen. */}
+      <form className="grid gap-2 rounded-lg border border-[var(--line)] bg-white p-3 text-sm max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:rounded-[12px] max-sm:p-2.5 sm:grid-cols-[12rem_minmax(0,1fr)_auto]">
+        <label className="block max-sm:order-3 max-sm:col-span-2">
+          <span className="label max-sm:sr-only">{copy.filterLabel}</span>
           <SearchableSelect
             name="vehicle"
             defaultValue={selectedVehicleIds[0] ?? ""}
@@ -91,11 +94,11 @@ export default async function DocumentsPage({
             className="input"
           />
         </label>
-        <label className="block">
-          <span className="label">{copy.search}</span>
+        <label className="block max-sm:order-1">
+          <span className="label max-sm:sr-only">{copy.search}</span>
           <input type="search" name="q" {...SEARCH_FIELD_PROPS} defaultValue={q} placeholder={copy.searchPlaceholder} className="input" />
         </label>
-        <button className="btn-primary self-end">{copy.apply}</button>
+        <button className="btn-primary self-end max-sm:order-2 max-sm:h-11">{copy.apply}</button>
       </form>
       <AttachmentsZipButton
         kind="document"

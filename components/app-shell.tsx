@@ -152,6 +152,12 @@ export function AppShell({
       ...pick("/updates", { label: bottomNav.segUpdates }),
       ...pick("/turo-tasks", { label: bottomNav.segTodos }),
     ],
+    // 车况与照片 (batch 4): three record pages, one entry in More.
+    [
+      ...pick("/inspections", { label: bottomNav.segInspections }),
+      ...pick("/photos", { label: bottomNav.segPhotos }),
+      ...pick("/documents", { label: bottomNav.segDocuments }),
+    ],
   ].map((segments) => segments.map(({ href, label, also }) => ({ href, label, also })));
   const tabbedHrefs = new Set(["/dashboard", "/calendar", "/orders", "/messages", "/updates", "/turo-tasks"]);
   type MobileGroup = { label: string; items: Array<NavItem & { hint?: string }> };
@@ -166,7 +172,11 @@ export function AppShell({
     },
     {
       label: bottomNav.groupFiles,
-      items: [...pick("/inspections"), ...pick("/documents")],
+      // One row for the three record pages; the segment row switches.
+      items: (() => {
+        const first = pick("/inspections")[0] ?? pick("/photos")[0] ?? pick("/documents")[0];
+        return first ? [{ ...first, label: bottomNav.filesEntry }] : [];
+      })(),
     },
     {
       label: bottomNav.groupSettings,
@@ -176,7 +186,13 @@ export function AppShell({
       ],
     },
   ];
-  const placed = new Set([...tabbedHrefs, ...mobileGroups.flatMap((group) => group.items.map((item) => item.href))]);
+  const placed = new Set([
+    ...tabbedHrefs,
+    "/inspections",
+    "/photos",
+    "/documents",
+    ...mobileGroups.flatMap((group) => group.items.map((item) => item.href)),
+  ]);
   mobileGroups.push({
     label: bottomNav.groupOther,
     items: moreItems.filter((item) => !placed.has(item.href)),
@@ -261,7 +277,15 @@ export function AppShell({
     <div className="tato-admin min-h-dvh bg-[var(--surface-muted)] text-[var(--ink)]">
       <MobileNav
         brandTitle={messages.shell.brandTitle}
-        items={navGroups.flatMap((group) => group.items.map(({ href, label }) => ({ href, label })))}
+        items={[
+          ...navGroups.flatMap((group) => group.items.map(({ href, label }) => ({ href, label }))),
+          // Pages reached from settings rather than the sidebar still
+          // name themselves on the phone's bar, instead of "TATO" or
+          // the section they sit under (/agent used to read 客人消息).
+          { href: "/activity", label: messages.shell.nav.activity },
+          { href: "/trash", label: messages.shell.nav.trash },
+          { href: "/agent", label: messages.shell.nav.agent },
+        ]}
         segments={mobileSegments}
       />
 

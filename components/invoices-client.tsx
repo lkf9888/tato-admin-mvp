@@ -1,8 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { ChevronRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { MobileActionSheet, MobileIconButton, MobilePageHeader, type MobileAction } from "@/components/mobile-chrome";
 import { getMessages, type Locale } from "@/lib/i18n";
 import { computeInvoice } from "@/lib/invoice-math";
 import type { SerializedInvoice } from "@/lib/invoices";
@@ -122,6 +124,7 @@ export function InvoicesClient({
   const [editor, setEditor] = useState<{ invoice: SerializedInvoice | null; type: InvoiceType } | null>(null);
   const [sending, setSending] = useState<SerializedInvoice | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [phoneMenu, setPhoneMenu] = useState<"new" | SerializedInvoice | null>(null);
 
   const visible = useMemo(
     () => invoices.filter((invoice) => !typeFilter || invoice.type === typeFilter),
@@ -147,9 +150,40 @@ export function InvoicesClient({
     router.refresh();
   }
 
+  const isOverdue = (invoice: SerializedInvoice) =>
+    invoice.type === "INVOICE" &&
+    invoice.status === "SENT" &&
+    invoice.dueDate !== null &&
+    invoice.dueDate < today &&
+    invoice.amountPaid < invoice.total;
+
+  // What a tapped row offers on a phone: the table's row of links.
+  const rowActions = (invoice: SerializedInvoice): MobileAction[] => [
+    { label: t.edit, onClick: () => setEditor({ invoice, type: invoice.type }) },
+    { label: t.print, href: `/invoice-print/${invoice.id}?locale=${locale}`, external: true },
+    { label: t.send, onClick: () => setSending(invoice) },
+    ...(invoice.type === "INVOICE" && invoice.status !== "PAID" && invoice.status !== "VOID"
+      ? [{ label: t.markPaid, onClick: () => void patch(invoice, { status: "PAID", paidAt: today, amountPaid: "" }) }]
+      : []),
+    ...(invoice.status !== "VOID"
+      ? [{ label: t.void, onClick: () => { if (window.confirm(t.confirmVoid)) void patch(invoice, { status: "VOID" }); } }]
+      : []),
+    { label: t.delete, danger: true, onClick: () => void remove(invoice) },
+  ];
+
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-3 sm:p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mx-auto max-w-6xl space-y-4 p-3 max-sm:space-y-3 max-sm:p-0 sm:p-6">
+      {/* Phone (mobile design 2026-12, batch 4): the title and ＋ in the
+          top bar, the outstanding total as a card, one row per document. */}
+      <MobilePageHeader
+        title={t.title}
+        actions={
+          <MobileIconButton label={`${t.newInvoice} / ${t.newReceipt}`} onClick={() => setPhoneMenu("new")}>
+            <Plus className="h-5 w-5" aria-hidden />
+          </MobileIconButton>
+        }
+      />
+      <div className="flex flex-col gap-3 max-sm:hidden sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-serif text-2xl text-[var(--ink)]">{t.title}</h1>
           <p className="mt-1 max-w-2xl text-xs text-[var(--ink-soft)]">{t.intro}</p>
@@ -165,14 +199,14 @@ export function InvoicesClient({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex gap-1 rounded-md border border-[var(--line)] bg-white p-0.5">
+        <div className="flex gap-1 rounded-md border border-[var(--line)] bg-white p-0.5 max-sm:grid max-sm:w-full max-sm:grid-cols-3 max-sm:rounded-[10px]">
           {(["", "INVOICE", "RECEIPT"] as const).map((key) => (
             <button
               key={key || "all"}
               type="button"
               onClick={() => setTypeFilter(key)}
               className={cn(
-                "rounded-[5px] px-3 py-1.5 text-sm font-semibold",
+                "rounded-[5px] px-3 py-1.5 text-sm font-semibold max-sm:h-10 max-sm:rounded-[8px] max-sm:text-[15px]",
                 typeFilter === key ? "bg-[var(--ink)] text-white" : "text-[var(--ink-soft)] hover:bg-[var(--surface-muted)]",
               )}
             >
@@ -180,12 +214,78 @@ export function InvoicesClient({
             </button>
           ))}
         </div>
-        {outstanding > 0 ? <p className="text-sm text-amber-700">{t.outstanding(money(outstanding))}</p> : null}
+        {outstanding > 0 ? <p className="text-sm text-amber-700 max-sm:hidden">{t.outstanding(money(outstanding))}</p> : null}
       </div>
+      {outstanding > 0 ? (
+        <p className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-3 text-[15px] font-semibold text-[var(--warn-fg)] sm:hidden">
+          {t.outstanding(money(outstanding))}
+        </p>
+      ) : null}
 
       {notice ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{notice}</p> : null}
 
-      <div className="card overflow-x-auto">
+      {visible.length > 0 ? (
+        <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] sm:hidden">
+          {visible.map((invoice) => {
+            const overdue = isOverdue(invoice);
+            return (
+              <li key={invoice.id} className="border-t border-[var(--line)] first:border-t-0">
+                <button
+                  type="button"
+                  onClick={() => setPhoneMenu(invoice)}
+                  className={cn(
+                    "tap-press flex min-h-[56px] w-full items-center gap-3 px-3.5 py-2.5 text-left",
+                    invoice.status === "VOID" ? "opacity-50" : "",
+                  )}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-medium text-[var(--ink)]">
+                      {invoice.recipientName || "—"}
+                    </span>
+                    <span className="block truncate text-[13px] text-[var(--ink-soft)]">
+                      {invoice.number} · {invoice.issueDate.slice(5).replace("-", "/")}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-[15px] font-semibold tabular-nums text-[var(--ink)]">{money(invoice.total)}</span>
+                    <span
+                      className={cn(
+                        "block text-[13px]",
+                        invoice.status === "PAID"
+                          ? "text-[var(--ok-fg)]"
+                          : overdue
+                            ? "text-[var(--bad-fg)]"
+                            : "text-[var(--ink-soft)]",
+                      )}
+                    >
+                      {overdue ? t.overdue : t.statusLabels[invoice.status]}
+                    </span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-[var(--ink-soft)]/70" aria-hidden />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <MobileActionSheet
+        open={phoneMenu !== null}
+        onClose={() => setPhoneMenu(null)}
+        title={phoneMenu && phoneMenu !== "new" ? `${phoneMenu.number} · ${phoneMenu.recipientName || "—"}` : undefined}
+        cancelLabel={t.cancel}
+        actions={
+          phoneMenu === "new"
+            ? [
+                { label: t.newInvoice, onClick: () => setEditor({ invoice: null, type: "INVOICE" }) },
+                { label: t.newReceipt, onClick: () => setEditor({ invoice: null, type: "RECEIPT" }) },
+              ]
+            : phoneMenu
+              ? rowActions(phoneMenu)
+              : []
+        }
+      />
+
+      <div className={cn("card overflow-x-auto", visible.length > 0 ? "max-sm:hidden" : "")}>
         {visible.length === 0 ? (
           <p className="p-8 text-center text-sm text-[var(--ink-soft)]">{t.empty}</p>
         ) : (

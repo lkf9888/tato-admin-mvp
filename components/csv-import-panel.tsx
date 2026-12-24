@@ -424,12 +424,12 @@ export function CsvImportPanel({
                   href="https://turo.com/business/earnings"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center rounded-md border border-[color:var(--line)] bg-white px-3 py-2 text-[13px] font-medium text-[color:var(--ink)] transition hover:border-[var(--ink)]"
+                  className="tap-compact inline-flex min-h-11 items-center rounded-md border border-[color:var(--line)] bg-white px-3 py-2 text-[14px] font-medium text-[color:var(--ink)] transition hover:border-[var(--ink)] lg:min-h-0 lg:text-[13px]"
                 >
                   {panelMessages.openTuroPage}
                 </a>
                 <label
-                  className={`inline-flex cursor-pointer items-center rounded-md px-3 py-2 text-[13px] font-medium transition ${
+                  className={`inline-flex min-h-11 cursor-pointer items-center rounded-md px-3 py-2 text-[14px] font-medium transition lg:min-h-0 lg:text-[13px] ${
                     file
                       ? "border border-[color:var(--line)] bg-white text-[color:var(--ink)] hover:border-[var(--ink)]"
                       : "bg-[var(--ink)] text-white hover:bg-[color:rgba(18,18,20,0.85)]"
@@ -684,11 +684,25 @@ export function CsvImportPanel({
         </div>
 
         <aside className="space-y-4">
-          <section className="rounded-lg border border-[color:var(--line)] bg-white px-5 py-4 shadow-[0_20px_50px_-40px_rgba(17,19,24,0.4)]">
+          <section className="rounded-lg border border-[color:var(--line)] bg-white px-3 py-3 shadow-[0_20px_50px_-40px_rgba(17,19,24,0.4)] lg:px-5 lg:py-4">
             <h3 className="text-[14px] font-semibold text-[color:var(--ink)]">{panelMessages.billing.title}</h3>
-            <p className="mt-2 text-[12px] leading-5 text-[color:var(--ink-soft)]">{panelMessages.billing.copy}</p>
+            {/* Phone: the two numbers that decide whether an import
+                will go through. The pricing copy and the full breakdown
+                stay on desktop and on /billing. */}
+            <dl className="mt-2 grid grid-cols-2 gap-2 lg:hidden">
+              {[
+                [panelMessages.billing.currentVehicles, billingSnapshot.currentVehicleCount],
+                [panelMessages.billing.allowedTotal, billingSnapshot.allowedVehicleCount],
+              ].map(([label, value]) => (
+                <div key={label as string} className="rounded-md bg-[var(--surface-muted)] px-3 py-2">
+                  <dt className="text-[12px] text-[color:var(--ink-soft)]">{label}</dt>
+                  <dd className="mt-0.5 text-[17px] font-semibold tabular-nums text-[color:var(--ink)]">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-2 hidden text-[12px] leading-5 text-[color:var(--ink-soft)] lg:block">{panelMessages.billing.copy}</p>
 
-            <dl className="mt-3 space-y-1.5 text-[12px]">
+            <dl className="mt-3 hidden space-y-1.5 text-[12px] lg:block">
               {[
                 [panelMessages.billing.currentVehicles, billingSnapshot.currentVehicleCount],
                 [panelMessages.billing.freeIncluded, billingSnapshot.freeVehicleSlots],
@@ -726,7 +740,7 @@ export function CsvImportPanel({
               ) : null}
               <Link
                 href="/billing"
-                className="block w-full rounded-md bg-[var(--ink)] px-3 py-2 text-center text-[13px] font-medium text-white transition hover:bg-[color:rgba(18,18,20,0.85)]"
+                className="tap-compact flex min-h-11 w-full items-center justify-center rounded-md bg-[var(--ink)] px-3 py-2 text-center text-[14px] font-medium text-white transition hover:bg-[color:rgba(18,18,20,0.85)] lg:block lg:min-h-0 lg:text-[13px]"
               >
                 {panelMessages.billing.openBillingPage}
               </Link>

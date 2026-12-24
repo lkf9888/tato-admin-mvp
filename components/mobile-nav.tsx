@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 
 import { useMobileHeader } from "@/components/mobile-chrome";
+import { MobileSectionSwitch, type MobileSegment } from "@/components/mobile-section-switch";
 import { sectionForPath } from "@/lib/access";
 
 type NavItem = { href: string; label: string };
@@ -27,7 +28,16 @@ function currentItem(path: string, items: NavItem[]) {
  * above the name is gone: on a phone every pixel of height is a row of
  * the calendar.
  */
-export function MobileNav({ brandTitle, items }: { brandTitle: string; items: NavItem[] }) {
+export function MobileNav({
+  brandTitle,
+  items,
+  segments = [],
+}: {
+  brandTitle: string;
+  items: NavItem[];
+  /** Pages that share a tab, switched between on a second row (日历 | 订单). */
+  segments?: MobileSegment[][];
+}) {
   const pathname = usePathname() ?? "";
   const page = currentItem(pathname, items);
   const header = useMobileHeader();
@@ -43,6 +53,7 @@ export function MobileNav({ brandTitle, items }: { brandTitle: string; items: Na
         </div>
         <div className="flex shrink-0 items-center gap-0.5">{header.actions}</div>
       </div>
+      <MobileSectionSwitch groups={segments} />
     </header>
   );
 }

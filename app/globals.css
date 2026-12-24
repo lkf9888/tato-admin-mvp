@@ -1168,3 +1168,48 @@ a[class*="rounded-2xl"],
     background-color: #0f2a3a;
   }
 }
+
+/* ---------------------------------------------------------------
+   Admin colours, mobile design 2026-12 (batch 0; Kevin 12-23: 墨黑按钮
+   加品牌橙). Ink for text and primary buttons; the brand orange only
+   for what is selected and for count badges; the purple is gone.
+   Scoped to pages that render the admin shell (.tato-admin), set on
+   :root so dialogs portalled to <body> get them too. The public rental
+   site does not render the shell and keeps its own --brand.
+   --------------------------------------------------------------- */
+:root:has(.tato-admin) {
+  --ink: #15171c;
+  --ink-soft: #5f646c;
+  --line: #e6e7ea;
+  --surface-muted: #f6f6f7;
+  /* Orange as text (links, the selected row): #B8341A passes 4.5:1 on
+     white, the bright brand orange does not. */
+  --brand: #b8341a;
+  --brand-soft: #fff1ec;
+  /* The bright brand orange: selected tab icon, count badges. */
+  --brand-mark: #ff5a3c;
+  --badge: #ff5a3c;
+  /* Filled buttons are ink, not a colour. */
+  --accent: #15171c;
+  --ok-fg: #067647;
+  --warn-fg: #8a5300;
+  --bad-fg: #b42318;
+  --radius-card: 12px;
+  --radius-list: 12px;
+  --control-radius: 10px;
+}
+
+:root[data-theme="dark"]:has(.tato-admin) {
+  --ink: #ececf0;
+  --ink-soft: #a3a6ad;
+  --line: #2c2d33;
+  --surface-muted: #1f2024;
+  --brand: #ff8a70;
+  --brand-soft: #3a211b;
+  --brand-mark: #ff7a5c;
+  --badge: #e5482b;
+  --accent: #e5482b;
+  --ok-fg: #5bd8a3;
+  --warn-fg: #f3c56f;
+  --bad-fg: #ff8b80;
+}

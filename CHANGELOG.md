@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.100.0 - 2026-12-23
+
+### A simpler phone layout: four tabs, a grouped More, one list style
+
+Batch 0 of the phone redesign (the canvas Kevin approved on 12-23: 「按这个方向定」). Kevin, 12-23: 「批准第 0 批」. The Android app is a web shell, so it gets this with no new APK.
+
+- **Bottom tabs** are 今天 · 日历 · 消息 · 更多. Orders now sit under 日历, and Turo updates and to-dos under 消息, with a segmented switch under the top bar on those pages; every page is still where it was. Badge counts add up per tab, and 更多 counts the pages without a tab.
+- **更多** is grouped: 车队, 接单与钱, 资料, 设置. Pages not yet placed in a group (助理, 照片和视频, 购买额度, 收款账户) are listed under 其他页面, so nothing loses its way in on a phone.
+- **One list row** (`components/list-row.tsx`): 52px rows, a 15px title, a 13px subtitle, an icon and a chevron. 更多 uses it first; later batches move pages onto it.
+- **Colours and buttons, admin only**: text and primary buttons in ink, the purple accent replaced by the brand orange, bright orange only on the selected tab and badges; cards 12px and buttons 10px. The public rental site keeps its own colours.
+
 ## v1.99.0 - 2026-12-18
 
 ### TATO runs on Postgres

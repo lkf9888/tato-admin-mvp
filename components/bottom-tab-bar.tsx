@@ -1,17 +1,10 @@
 "use client";
 
 import { CloseButton } from "@/components/back-button";
+import { ListGroup, ListRowLink } from "@/components/list-row";
 import { CountPill, NavBadge, useNavBadges } from "@/components/nav-badges";
 import { NAV_ICONS, type NavIconName } from "@/components/nav-icons";
-import {
-  CalendarDays,
-  LayoutGrid,
-  ListChecks,
-  MessageSquare,
-  MoreHorizontal,
-  Radio,
-  UsersRound,
-} from "lucide-react";
+import { CalendarDays, MessageSquare, MoreHorizontal, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -19,10 +12,13 @@ import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * iOS-style bottom tab bar for the admin shell on mobile. Seven slots —
- * six direct destinations + a "More" button that pops the rest of the
- * navigation as a sheet. Hidden on `lg` and above; the desktop sidebar
- * takes over there.
+ * iOS-style bottom tab bar for the admin shell on mobile. Four slots
+ * since the mobile design of 2026-12: 今天 · 日历 · 消息 · 更多, as on
+ * HostHub. Calendar also covers orders and Messages also covers Turo
+ * updates and to-dos: those pages are switched between on the top bar's
+ * second row (MobileSectionSwitch), so every one is still a tap away.
+ * "More" opens the rest as grouped lists. Hidden on `lg` and above; the
+ * desktop sidebar takes over there.
  *
  * Active state is driven by `usePathname` so a deep route under the
  * tab (e.g. /vehicles/edit/foo) still keeps the parent tab highlighted.
@@ -33,7 +29,7 @@ import { cn } from "@/lib/utils";
  * height plus the safe-area inset, applied in the AppShell `<main>`.
  */
 
-type SidebarItem = { href: string; label: string; icon?: NavIconName; also?: string[] };
+type SidebarItem = { href: string; label: string; icon?: NavIconName; also?: string[]; hint?: string };
 type SidebarGroup = { label: string; items: SidebarItem[] };
 
 /** How far the sheet must be pulled down, in px, to close on release. */
@@ -46,13 +42,9 @@ export function BottomTabBar({
   moreFooter,
 }: {
   labels: {
-    home: string;
+    today: string;
     messages: string;
-    updates: string;
     calendar: string;
-    orders: string;
-    schedule: string;
-    fleet: string;
     more: string;
     moreTitle: string;
   };
@@ -130,68 +122,35 @@ export function BottomTabBar({
   const groups: SidebarGroup[] = moreGroups ?? [{ label: "", items: moreItems }];
 
   const tabs: Array<{
-    href: string;
     label: string;
     Icon: React.ComponentType<{ className?: string }>;
-    /** Highlight rule: pathname starts with one of these prefixes. */
-    matchPrefixes: string[];
+    /** The pages this tab stands for, first the one it opens. */
+    hrefs: string[];
   }> = [
-    // The dashboard first, as on the sidebar, then the calendar and
-    // messages: what a phone is opened for.
-    {
-      href: "/dashboard",
-      label: labels.home,
-      Icon: LayoutGrid,
-      matchPrefixes: ["/dashboard"],
-    },
-    {
-      href: "/calendar",
-      label: labels.calendar,
-      Icon: CalendarDays,
-      matchPrefixes: ["/calendar"],
-    },
-    {
-      href: "/messages",
-      label: labels.messages,
-      Icon: MessageSquare,
-      matchPrefixes: ["/messages"],
-    },
-    // What Turo sent besides guest messages, read beside them.
-    {
-      href: "/updates",
-      label: labels.updates,
-      Icon: Radio,
-      matchPrefixes: ["/updates"],
-    },
-    {
-      href: "/orders",
-      label: labels.orders,
-      Icon: ListChecks,
-      // Orders + CSV imports both feel like "orders work", group them.
-      matchPrefixes: ["/orders", "/imports"],
-    },
-    {
-      href: "/staff-schedule",
-      label: labels.schedule,
-      Icon: UsersRound,
-      matchPrefixes: ["/staff-schedule"],
-    },
+    { label: labels.today, Icon: Sun, hrefs: ["/dashboard"] },
+    { label: labels.calendar, Icon: CalendarDays, hrefs: ["/calendar", "/orders"] },
+    { label: labels.messages, Icon: MessageSquare, hrefs: ["/messages", "/updates", "/turo-tasks"] },
   ];
 
-  // A team member's navigation is already cut to their pages; the fixed
-  // tabs follow it rather than leading to a page they cannot open.
-  const visibleTabs = tabs.filter((tab) => moreItems.some((item) => item.href === tab.href));
+  // A team member's navigation is already cut to their pages; a tab
+  // opens the first of its pages they may see, and goes when they may
+  // see none of them.
+  const allowed = new Set(moreItems.map((item) => item.href));
+  const visibleTabs = tabs
+    .map((tab) => ({ ...tab, hrefs: tab.hrefs.filter((href) => allowed.has(href)) }))
+    .filter((tab) => tab.hrefs.length > 0);
 
-  const isMoreActive = !visibleTabs.some((tab) =>
-    tab.matchPrefixes.some((prefix) => pathname.startsWith(prefix)),
-  );
+  const onTab = (tab: { hrefs: string[] }) =>
+    tab.hrefs.some((href) => pathname === href || pathname.startsWith(`${href}/`));
+  const isMoreActive = !visibleTabs.some(onTab);
 
-  // What is waiting behind "More": the counts of every destination that
-  // has no tab of its own, so a reply to answer is visible from the bar.
+  // What is waiting behind each tab: the counts of all its pages, and
+  // behind "More" the counts of everything without a tab, so a reply to
+  // answer is visible from the bar.
   const badges = useNavBadges();
-  const moreCount = moreItems
-    .filter((item) => !visibleTabs.some((tab) => tab.href === item.href))
-    .reduce((sum, item) => sum + (badges[item.href] ?? 0), 0);
+  const countOf = (hrefs: string[]) => hrefs.reduce((sum, href) => sum + (badges[href] ?? 0), 0);
+  const tabbed = new Set(visibleTabs.flatMap((tab) => tab.hrefs));
+  const moreCount = countOf(moreItems.map((item) => item.href).filter((href) => !tabbed.has(href)));
 
   return (
     <>
@@ -207,17 +166,15 @@ export function BottomTabBar({
           style={{ gridTemplateColumns: `repeat(${visibleTabs.length + 1}, minmax(0, 1fr))` }}
         >
           {visibleTabs.map((tab) => {
-            const active = tab.matchPrefixes.some((prefix) =>
-              pathname.startsWith(prefix),
-            );
+            const active = onTab(tab);
             return (
               <Link
-                key={tab.href}
-                href={tab.href}
+                key={tab.hrefs[0]}
+                href={tab.hrefs[0]}
                 prefetch
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "tap-press tap-compact flex h-[52px] flex-col items-center justify-center gap-0.5 px-1 text-[10px]",
+                  "tap-press tap-compact flex h-[56px] flex-col items-center justify-center gap-1 px-1 text-[12px]",
                   active
                     ? "font-semibold text-[var(--ink)]"
                     : "font-medium text-[var(--ink-soft)] hover:text-[var(--ink)]",
@@ -226,11 +183,11 @@ export function BottomTabBar({
                 <span className="relative">
                   <tab.Icon
                     className={cn(
-                      "h-5 w-5",
-                      active ? "stroke-[2.2]" : "stroke-[1.8]",
+                      "h-[22px] w-[22px]",
+                      active ? "stroke-[2.2] text-[var(--brand-mark,var(--ink))]" : "stroke-[1.8]",
                     )}
                   />
-                  <NavBadge href={tab.href} className="absolute -right-2.5 -top-1.5" />
+                  <CountPill count={countOf(tab.hrefs)} className="absolute -right-3 -top-1.5" />
                 </span>
                 <span className="leading-none">{tab.label}</span>
               </Link>
@@ -243,7 +200,7 @@ export function BottomTabBar({
             aria-haspopup="dialog"
             aria-expanded={moreOpen}
             className={cn(
-              "tap-press tap-compact flex h-[52px] flex-col items-center justify-center gap-0.5 px-1 text-[10px]",
+              "tap-press tap-compact flex h-[56px] flex-col items-center justify-center gap-1 px-1 text-[12px]",
               isMoreActive || moreOpen
                 ? "font-semibold text-[var(--ink)]"
                 : "font-medium text-[var(--ink-soft)] hover:text-[var(--ink)]",
@@ -252,11 +209,11 @@ export function BottomTabBar({
             <span className="relative">
               <MoreHorizontal
                 className={cn(
-                  "h-5 w-5",
-                  isMoreActive || moreOpen ? "stroke-[2.2]" : "stroke-[1.8]",
+                  "h-[22px] w-[22px]",
+                  isMoreActive || moreOpen ? "stroke-[2.2] text-[var(--brand-mark,var(--ink))]" : "stroke-[1.8]",
                 )}
               />
-              <CountPill count={moreCount} className="absolute -right-2.5 -top-1.5" />
+              <CountPill count={moreCount} className="absolute -right-3 -top-1.5" />
             </span>
             <span className="leading-none">{labels.more}</span>
           </button>
@@ -293,47 +250,27 @@ export function BottomTabBar({
               </div>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-[var(--surface-muted)] px-3 pt-2 pb-3">
               {groups.map((group) => (
-                <section key={group.label || "all"} className="pt-2">
-                  {group.label ? (
-                    <h3 className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--ink-soft)]">
-                      {group.label}
-                    </h3>
-                  ) : null}
-                  {/* Two columns of tiles: the whole site map fits on
-                      one screen of a phone instead of a long list. */}
-                  <ul className="grid grid-cols-2 gap-1.5">
-                    {group.items.map((item) => {
-                      const active = [item.href, ...(item.also ?? [])].some(
+                <ListGroup key={group.label || "all"} title={group.label || undefined}>
+                  {group.items.map((item) => (
+                    <ListRowLink
+                      key={item.href}
+                      href={item.href}
+                      prefetch
+                      title={item.label}
+                      subtitle={item.hint}
+                      icon={item.icon ? NAV_ICONS[item.icon] : undefined}
+                      active={[item.href, ...(item.also ?? [])].some(
                         (href) => pathname === href || pathname.startsWith(`${href}/`),
-                      );
-                      const Icon = item.icon ? NAV_ICONS[item.icon] : null;
-                      return (
-                        <li key={item.href}>
-                          <Link
-                            href={item.href}
-                            prefetch
-                            aria-current={active ? "page" : undefined}
-                            className={cn(
-                              "tap-press flex min-h-[52px] items-center gap-2.5 rounded-lg px-3 py-2.5 text-[14px] font-medium",
-                              active
-                                ? "bg-[var(--brand-soft)] font-semibold text-[var(--brand)]"
-                                : "bg-[var(--surface-muted)] text-[var(--ink)] hover:bg-[var(--accent-soft)]",
-                            )}
-                          >
-                            {Icon ? <Icon className="size-[18px] shrink-0 opacity-70" strokeWidth={1.75} aria-hidden /> : null}
-                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                            <NavBadge href={item.href} />
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
+                      )}
+                      trailing={<NavBadge href={item.href} />}
+                    />
+                  ))}
+                </ListGroup>
               ))}
 
-              {moreFooter ? <div className="mt-4 border-t border-[var(--line)] px-1 pt-4">{moreFooter}</div> : null}
+              {moreFooter ? <div className="px-1 pt-2">{moreFooter}</div> : null}
             </div>
           </div>
         </div>

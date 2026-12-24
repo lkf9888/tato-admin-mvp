@@ -113,7 +113,7 @@ export function CountPill({ count, className }: { count: number; className?: str
   return (
     <span
       className={cn(
-        "inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white tabular-nums",
+        "inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--badge,#dc2626)] px-1 text-[11px] font-bold leading-none text-white tabular-nums",
         className,
       )}
     >

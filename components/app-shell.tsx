@@ -129,6 +129,60 @@ export function AppShell({
   const moreItems = visibleGroups.flatMap((group) => group.items);
   const navHrefs = moreItems.map((item) => item.href);
 
+  // The phone's navigation (mobile design 2026-12, batch 0). Four tabs:
+  // Today, Calendar (with Orders), Messages (with Updates and To-dos),
+  // More. The pages a tab shares are switched between on the top bar's
+  // second row; More lists the rest in four short groups. Anything the
+  // member can open that has neither a tab nor a place in those groups
+  // lands in a last "Other pages" group, so a page added to the sidebar
+  // later never goes missing on a phone.
+  const bottomNav = messages.shell.bottomNav;
+  const visibleByHref = new Map(moreItems.map((item) => [item.href, item]));
+  const pick = (href: string, overrides: Partial<NavItem> & { hint?: string } = {}): Array<NavItem & { hint?: string }> => {
+    const item = visibleByHref.get(href);
+    return item ? [{ ...item, ...overrides }] : [];
+  };
+  const mobileSegments = [
+    [
+      ...pick("/calendar"),
+      ...pick("/orders", { label: bottomNav.segOrders }),
+    ],
+    [
+      ...pick("/messages", { label: bottomNav.segGuests }),
+      ...pick("/updates", { label: bottomNav.segUpdates }),
+      ...pick("/turo-tasks", { label: bottomNav.segTodos }),
+    ],
+  ].map((segments) => segments.map(({ href, label, also }) => ({ href, label, also })));
+  const tabbedHrefs = new Set(["/dashboard", "/calendar", "/orders", "/messages", "/updates", "/turo-tasks"]);
+  type MobileGroup = { label: string; items: Array<NavItem & { hint?: string }> };
+  const mobileGroups: MobileGroup[] = [
+    {
+      label: bottomNav.groupFleet,
+      items: [...pick("/vehicles"), ...pick("/owners"), ...pick("/staff-schedule"), ...pick("/vehicle-roi")],
+    },
+    {
+      label: bottomNav.groupMoney,
+      items: [...pick("/direct-booking"), ...pick("/invoices"), ...pick("/contracts"), ...pick("/imports")],
+    },
+    {
+      label: bottomNav.groupFiles,
+      items: [...pick("/inspections"), ...pick("/documents")],
+    },
+    {
+      label: bottomNav.groupSettings,
+      items: [
+        ...pick("/account-settings", { hint: bottomNav.settingsHint }),
+        ...pick("/help", { label: bottomNav.helpContact }),
+      ],
+    },
+  ];
+  const placed = new Set([...tabbedHrefs, ...mobileGroups.flatMap((group) => group.items.map((item) => item.href))]);
+  mobileGroups.push({
+    label: bottomNav.groupOther,
+    items: moreItems.filter((item) => !placed.has(item.href)),
+  });
+  const visibleMobileGroups = mobileGroups.filter((group) => group.items.length > 0);
+
   // The non-nav controls (language switcher, sign out, version chip)
   // need to live somewhere on mobile too. They get tucked into the
   // footer of the More sheet so the desktop sidebar's full surface is
@@ -204,10 +258,11 @@ export function AppShell({
 
   return (
     <NavBadgeProvider>
-    <div className="min-h-dvh bg-[var(--surface-muted)] text-[var(--ink)]">
+    <div className="tato-admin min-h-dvh bg-[var(--surface-muted)] text-[var(--ink)]">
       <MobileNav
         brandTitle={messages.shell.brandTitle}
         items={navGroups.flatMap((group) => group.items.map(({ href, label }) => ({ href, label })))}
+        segments={mobileSegments}
       />
 
       <div className="flex min-h-dvh w-full">
@@ -234,7 +289,7 @@ export function AppShell({
       <BottomTabBar
         labels={messages.shell.bottomNav}
         moreItems={moreItems}
-        moreGroups={visibleGroups}
+        moreGroups={visibleMobileGroups}
         moreFooter={moreFooter}
       />
 

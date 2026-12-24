@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.101.0 - 2026-12-24
+
+### Sign in from Car Manager (single sign-on), next to the normal login
+
+Kevin, 12-23: TATO needs two ways in — one from Car Manager (app.speedxauto.co), one straight from outside. Approved for release 12-24: 「批准上线」. The contract is the one agreed with Car Manager on 12-23.
+
+- **Off until configured.** Everything is behind `CAR_MANAGER_AUTH=on` plus `CAR_MANAGER_APP_URL`, `CAR_MANAGER_SERVICE_KEY`, `CAR_MANAGER_TENANT_ID` and `CAR_MANAGER_WORKSPACE_ID` (optional `CAR_MANAGER_SERVICE_URL`). Missing any of them, `/auth/car-manager/*` returns 404 and TATO behaves exactly as before. `/login` is unchanged.
+- **Flow.** `/auth/car-manager/start` sends the browser to Car Manager with a hashed one-time state; `/auth/car-manager/exchange` trades the code server-to-server (`/v1/service/exchange`) and checks tenant, account, session, module and expiry.
+- **Binding once, by password.** The first time, the person types their own TATO password on `/auth/car-manager/bind`; the TATO user must be in the configured workspace. Accounts are never matched by email, so a Car Manager admin cannot invite someone's email and become them. Rate-limited like the login page; a wrong password and a wrong workspace give the same message.
+- **Sessions follow Car Manager.** An SSO session lasts at most 12 hours and is rechecked with Car Manager (`/v1/service/membership`) at most once a minute; a removed member, a moved user or a logout revokes it. Password sessions are untouched.
+- **Car Manager bar.** Signed in from Car Manager, the admin pages show Car Manager's dark top bar with links to the other modules.
+- **Database.** Migration `20261224053914_car_manager_sso` only adds two tables, `CarManagerLink` and `CarManagerSession`.
+
 ## v1.100.0 - 2026-12-23
 
 ### A simpler phone layout: four tabs, a grouped More, one list style

@@ -245,6 +245,7 @@ model User {
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
   workspace       Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  carManagerLinks CarManagerLink[]
 
   @@index([workspaceId])
 }
@@ -3060,4 +3061,45 @@ model DataMigration {
   verifiedAt DateTime @default(now())
   source     String
   rowCount   Int
+}
+
+/// A Car Manager (app.speedxauto.co) account bound to a TATO user, for
+/// signing in from Car Manager (lib/car-manager-auth.ts). Made once, when
+/// the person types their own TATO password; never matched by email --
+/// otherwise a Car Manager admin could invite anyone's email and become them.
+model CarManagerLink {
+  id          String   @id @default(cuid())
+  /// Car Manager's tenant (store) and account ids, lowercased UUIDs.
+  cmTenantId  String
+  cmSub       String
+  userId      String
+  workspaceId String
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([cmTenantId, cmSub])
+  @@unique([cmTenantId, userId])
+}
+
+/// One sign-in from Car Manager. The session cookie names it, so it ends
+/// when Car Manager says the member is gone, at its hard expiry (12 hours),
+/// on sign-out, or when CAR_MANAGER_AUTH is turned off. A row with no
+/// userId is waiting for the first-time password bind (10 minutes).
+model CarManagerSession {
+  id         String    @id @default(cuid())
+  cmTenantId String
+  cmSub      String
+  cmSid      String
+  userId     String?
+  /// Prefill for the bind form only; cleared once bound.
+  email      String?
+  /// JSON array of the Car Manager modules this member may open, for the bar.
+  mods       String    @default("[]")
+  checkedAt  DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }

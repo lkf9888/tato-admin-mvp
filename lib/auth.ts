@@ -14,6 +14,13 @@ import {
   parseVehicleScope,
   userRole,
 } from "@/lib/access";
+import {
+  carManagerConfig,
+  navMods,
+  parseSessionValue,
+  RECHECK_SECONDS,
+  recheckMembership,
+} from "@/lib/car-manager-auth";
 import { prisma } from "@/lib/prisma";
 import {
   ADMIN_COOKIE,
@@ -65,6 +72,16 @@ function getSignedPayloadValue(payload?: string) {
 
 export { normalizeEmail };
 
+/** A signed cookie value, for the Car Manager routes that set cookies on a response. */
+export function createSignedSessionPayload(value: string) {
+  return createSignedPayload(value);
+}
+
+/** The value of a signed cookie, or null when missing or forged. */
+export function readSignedPayload(payload?: string) {
+  return getSignedPayloadValue(payload);
+}
+
 export async function setAdminSession(value = "admin") {
   const store = await cookies();
   store.set(ADMIN_COOKIE, createSignedPayload(value), adminCookieOptions(ADMIN_SESSION_MAX_AGE_SECONDS));
@@ -72,13 +89,98 @@ export async function setAdminSession(value = "admin") {
 
 export async function clearAdminSession() {
   const store = await cookies();
+  // Signing out ends a Car Manager session for good, not just this cookie.
+  const value = getSignedPayloadValue(store.get(ADMIN_COOKIE)?.value);
+  const { sessionId } = value ? parseSessionValue(value) : { sessionId: null };
+  if (sessionId) {
+    await prisma.carManagerSession
+      .updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date() } })
+      // The cookie still goes; the row ends at its 12-hour expiry anyway.
+      .catch((error) => console.error("[car-manager] sign-out could not end the session:", error?.name ?? error));
+  }
   store.delete(ADMIN_COOKIE);
   store.delete(SESSION_RENEWED_COOKIE);
 }
 
 export async function isAdminAuthenticated() {
   const store = await cookies();
-  return isSignedPayloadValid(store.get(ADMIN_COOKIE)?.value);
+  const value = getSignedPayloadValue(store.get(ADMIN_COOKIE)?.value);
+  if (!value) return false;
+  // A Car Manager session that has ended still has a validly signed
+  // cookie; counting it would bounce /login and /dashboard off each other.
+  const { userId, sessionId } = parseSessionValue(value);
+  return sessionId ? carManagerSessionActive(userId, sessionId, { remote: false }) : true;
+}
+
+/**
+ * Whether this Car Manager session still holds: switched on, not signed
+ * out or expired, still bound to this user in the SpeedX workspace, and --
+ * when the last good answer is a minute old -- Car Manager still says the
+ * member has TATO. Every request past the minute waits for that answer
+ * (no request goes on on an old one), and only a good answer moves
+ * checkedAt. Anything wrong ends the session. `remote: false` (the login
+ * page) does every local check but does not ask Car Manager.
+ */
+async function carManagerSessionActive(userId: string, sessionId: string, options: { remote: boolean }) {
+  const config = carManagerConfig();
+  if (!config) return false;
+  const session = await prisma.carManagerSession.findUnique({ where: { id: sessionId } });
+  const now = new Date();
+  if (
+    !session ||
+    session.userId !== userId ||
+    session.revokedAt ||
+    session.expiresAt <= now ||
+    session.cmTenantId !== config.tenantId
+  ) {
+    return false;
+  }
+
+  const revoke = () =>
+    prisma.carManagerSession
+      .updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: now } })
+      .then(() => false);
+
+  const [link, user] = await Promise.all([
+    prisma.carManagerLink.findUnique({
+      where: { cmTenantId_cmSub: { cmTenantId: session.cmTenantId, cmSub: session.cmSub } },
+    }),
+    prisma.user.findUnique({ where: { id: userId }, select: { workspaceId: true } }),
+  ]);
+  if (
+    !link ||
+    link.userId !== userId ||
+    link.workspaceId !== config.workspaceId ||
+    user?.workspaceId !== config.workspaceId
+  ) {
+    return revoke();
+  }
+
+  if (!options.remote || now.getTime() - session.checkedAt.getTime() < RECHECK_SECONDS * 1000) return true;
+  const mods = await recheckMembership(config, session);
+  if (!mods) return revoke();
+  await prisma.carManagerSession.updateMany({
+    where: { id: sessionId, revokedAt: null },
+    data: { checkedAt: now, mods: JSON.stringify(mods) },
+  });
+  return true;
+}
+
+/**
+ * The Car Manager modules for the bar above TATO, or null for a password
+ * session (no bar). Read after the layout's own session check.
+ */
+export async function getCarManagerBarModules(): Promise<string[] | null> {
+  const value = await getAdminSessionValue();
+  const { sessionId } = value ? parseSessionValue(value) : { sessionId: null };
+  if (!sessionId) return null;
+  const session = await prisma.carManagerSession.findUnique({ where: { id: sessionId }, select: { mods: true } });
+  if (!session) return null;
+  try {
+    return navMods(JSON.parse(session.mods));
+  } catch {
+    return navMods([]);
+  }
 }
 
 export async function getAdminSessionValue() {
@@ -181,12 +283,18 @@ async function loadSessionUser() {
   const sessionValue = await getAdminSessionValue();
   if (!sessionValue) return null;
 
+  const { userId, sessionId } = parseSessionValue(sessionValue);
+  if (sessionId && !(await carManagerSessionActive(userId, sessionId, { remote: true }))) return null;
+
   const user = await prisma.user.findUnique({
-    where: { id: sessionValue },
+    where: { id: userId },
     include: { workspace: true },
   });
 
   if (!user) return null;
+  // A Car Manager session reaches only the SpeedX workspace, even if the
+  // user was moved to another one after binding.
+  if (sessionId && user.workspaceId !== carManagerConfig()?.workspaceId) return null;
 
   if (user.workspaceId && user.workspace) {
     return user;
@@ -194,7 +302,7 @@ async function loadSessionUser() {
 
   const workspace = await ensureUserWorkspace(user.id);
   return prisma.user.findUnique({
-    where: { id: sessionValue },
+    where: { id: userId },
     include: { workspace: true },
   });
 }

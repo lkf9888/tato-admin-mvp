@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/app-shell";
-import { requireCurrentAdminUser } from "@/lib/auth";
+import { CarManagerBar } from "@/components/car-manager-bar";
+import { getCarManagerBarModules, requireCurrentAdminUser } from "@/lib/auth";
 import { getI18n, getLocalePreference } from "@/lib/i18n-server";
 
 export default async function AdminLayout({
@@ -14,12 +15,15 @@ export default async function AdminLayout({
   // are identical, just one extra round-trip on each admin page —
   // which the dashboard already does anyway via the same helper.
   const user = await requireCurrentAdminUser();
-  const [{ locale, messages }, localePreference] = await Promise.all([
+  const [{ locale, messages }, localePreference, carManagerMods] = await Promise.all([
     getI18n(),
     getLocalePreference(),
+    getCarManagerBarModules(),
   ]);
 
   return (
+    <div data-car-manager-bar={carManagerMods ? "" : undefined}>
+    {carManagerMods ? <CarManagerBar mods={carManagerMods} /> : null}
     <AppShell
       locale={locale}
       localePreference={localePreference}
@@ -29,5 +33,6 @@ export default async function AdminLayout({
     >
       {children}
     </AppShell>
+    </div>
   );
 }

@@ -24,7 +24,7 @@ export default async function StaffPayoutsPage() {
         <div>
           <BackLink href="/staff-schedule" label={t.back} />
           <h1 className="mt-1 font-serif text-2xl text-[var(--ink)]">{t.title}</h1>
-          <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--ink-soft)]">{t.intro}</p>
+          <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--ink-soft)] max-sm:text-[13px]">{t.intro}</p>
         </div>
       </div>
 
@@ -36,7 +36,7 @@ export default async function StaffPayoutsPage() {
             <Link
               key={row.staffId}
               href={`/staff-schedule/payouts/${row.staffId}`}
-              className="card flex flex-col gap-3 p-4 transition hover:shadow-sm sm:flex-row sm:items-center"
+              className="card flex flex-col gap-3 p-4 transition hover:shadow-sm max-sm:flex-row max-sm:items-center max-sm:gap-3 max-sm:px-3.5 max-sm:py-3 sm:flex-row sm:items-center"
             >
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 <span
@@ -46,14 +46,19 @@ export default async function StaffPayoutsPage() {
                 />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-semibold text-[var(--ink)]">{row.name}</span>
+                    <span className="truncate font-semibold text-[var(--ink)] max-sm:text-[15px]">{row.name}</span>
                     {!row.isActive ? (
-                      <span className="rounded-full border border-[var(--line)] px-2 py-0.5 text-[10px] text-[var(--ink-soft)]">
+                      <span className="rounded-full border border-[var(--line)] px-2 py-0.5 text-[10px] text-[var(--ink-soft)] max-sm:text-[12px]">
                         {t.inactive}
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-[var(--ink-soft)]">
+                  {/* Phone: one line per person (mobile design, batch 2) --
+                      what is due and paid; the rest is on their own page. */}
+                  <p className="mt-0.5 truncate text-[13px] tabular-nums text-[var(--ink-soft)] sm:hidden">
+                    {t.tasksDue(row.countDue)} · {t.taskPaid} {money(row.taskPaid)}
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-[var(--ink-soft)] max-sm:hidden">
                     <span>{t.tasksDue(row.countDue)}</span>
                     {row.countUpcoming > 0 ? <span>{t.tasksUpcoming(row.countUpcoming)}</span> : null}
                     <span>
@@ -77,8 +82,8 @@ export default async function StaffPayoutsPage() {
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 text-left sm:text-right">
-                <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--ink-soft)]">
+              <div className="shrink-0 text-left max-sm:text-right sm:text-right">
+                <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--ink-soft)] max-sm:text-[12px] max-sm:tracking-normal">
                   {row.owed < 0 ? t.totalOverpaid : t.totalOwed}
                 </p>
                 <p

@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 
@@ -52,6 +53,7 @@ export function VehicleRoiFleetTable({
   // Per-km was the old page's only ordering; it stays the default.
   const [sortKey, setSortKey] = useState<SortKey>("revenuePerKm");
   const [descending, setDescending] = useState(true);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const ranked = useMemo(() => {
     const sorted = [...rows].sort((a, b) => {
@@ -140,10 +142,33 @@ export function VehicleRoiFleetTable({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={copy.searchPlaceholder}
             aria-label={copy.searchPlaceholder}
-            className="h-9 w-full rounded-[var(--control-radius)] border border-[var(--line-strong)] bg-[var(--surface)] pl-9 pr-3 text-[13px] text-[var(--ink)] outline-none transition focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)]"
+            className="h-9 w-full rounded-[var(--control-radius)] border border-[var(--line-strong)] bg-[var(--surface)] pl-9 pr-3 text-[13px] text-[var(--ink)] outline-none transition max-lg:placeholder:text-transparent focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)] max-lg:h-11 max-lg:text-[15px]"
           />
+          {/* The long placeholder truncates at 390px; the phone gets the
+              design's short one, drawn over the field until you type. */}
+          {query ? null : (
+            <span aria-hidden className="pointer-events-none absolute left-9 top-1/2 -translate-y-1/2 truncate text-[15px] text-[var(--ink-soft)] lg:hidden">
+              {copy.phoneSearch}
+            </span>
+          )}
         </div>
-        <p className="shrink-0 text-[12px] tabular-nums text-[var(--ink-soft)]">
+        <label className="shrink-0 lg:hidden">
+          <span className="sr-only">{copy.phoneSortLabel}</span>
+          <select
+            value={sortKey}
+            onChange={(event) => {
+              setSortKey(event.target.value as SortKey);
+              setDescending(true);
+            }}
+            className="h-11 max-w-[8.5rem] rounded-[var(--control-radius)] border border-[var(--line-strong)] bg-[var(--surface)] px-2 text-[14px] text-[var(--ink)]"
+          >
+            <option value="trailingTwelveMonthRevenue">{copy.colTtm}</option>
+            <option value="currentMonthRevenue">{copy.colMonth}</option>
+            <option value="revenuePerKm">{copy.colPerKm}</option>
+            <option value="annualizedReturnPct">{copy.colRoi}</option>
+          </select>
+        </label>
+        <p className="shrink-0 text-[12px] tabular-nums text-[var(--ink-soft)] max-lg:hidden">
           {copy.searchCount
             .replace("{shown}", String(visible.length))
             .replace("{total}", String(rows.length))}
@@ -155,7 +180,47 @@ export function VehicleRoiFleetTable({
           {copy.searchEmpty.replace("{query}", query.trim())}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+        <>
+        {/* Phone (mobile design 2026-12): one car per row — plate and
+            model, owner, six months' earnings — and a tap opens the month
+            bars, the other figures and the price field. */}
+        <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] lg:hidden">
+          {visible.map(({ row }) => {
+            const open = openId === row.id;
+            const sixMonths = row.months.reduce((sum, month) => sum + month.revenue, 0);
+            return (
+              <li key={row.id} className="border-t border-[var(--line)] first:border-t-0">
+                <button
+                  type="button"
+                  onClick={() => setOpenId(open ? null : row.id)}
+                  aria-expanded={open}
+                  className="tap-press flex min-h-[56px] w-full items-center gap-3 px-3.5 py-2.5 text-left"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-medium leading-snug text-[var(--ink)]">
+                      {row.plateNumber} · {row.brand} {row.model}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[13px] leading-snug text-[var(--ink-soft)]">
+                      {row.year} · {row.ownerName ?? copy.unassignedOwner}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className={cn("block text-[15px] font-semibold tabular-nums", sixMonths < 0 ? "text-[var(--bad-fg)]" : "text-[var(--ink)]")}>
+                      {formatCurrencyCompact(sixMonths, locale)}
+                    </span>
+                    <span className="block text-[12px] text-[var(--ink-soft)]">{copy.phoneSixMonths}</span>
+                  </span>
+                  <ChevronRight
+                    aria-hidden
+                    className={cn("size-4 shrink-0 text-[var(--ink-soft)]/70 transition-transform", open && "rotate-90")}
+                  />
+                </button>
+                {open ? <PhoneDetail row={row} locale={locale} copy={copy} /> : null}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--surface)] max-lg:hidden">
           <table className="w-full min-w-[720px] border-collapse text-[12.5px]">
             <thead>
               <tr className="border-b border-[var(--line)] text-left text-[11px] text-[var(--ink-soft)]">
@@ -235,9 +300,64 @@ export function VehicleRoiFleetTable({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       <p className="px-0.5 text-[11px] leading-4 text-[var(--ink-soft)]">{copy.footnote}</p>
+    </div>
+  );
+}
+
+/** A car's detail on a phone: the six months as rows with bars, then the rest. */
+function PhoneDetail({ row, locale, copy }: { row: FleetRow; locale: Locale; copy: Messages["valuation"] }) {
+  const max = Math.max(...row.months.map((m) => Math.abs(m.revenue)), 1);
+  const facts: Array<[string, string]> = [
+    [copy.colTtm, formatCurrencyCompact(row.trailingTwelveMonthRevenue, locale)],
+    [copy.colPerKm, row.revenuePerKm != null ? formatCurrency(row.revenuePerKm, locale) : "—"],
+    [copy.colDistance, row.distanceTrackedKm > 0 ? `${formatNumber(row.distanceTrackedKm, locale, 0)} km` : "—"],
+    [
+      copy.colRoi,
+      row.annualizedReturnPct != null
+        ? `${row.annualizedReturnPct.toLocaleString(getLocaleTag(locale), { maximumFractionDigits: 1 })}%`
+        : "—",
+    ],
+  ];
+  return (
+    <div className="space-y-3 border-t border-[var(--line)] bg-[var(--surface-muted)] px-3.5 py-3">
+      <div>
+        <p className="mb-1.5 text-[13px] font-semibold text-[var(--ink-soft)]">{copy.phoneMonthly}</p>
+        <ul className="space-y-1">
+          {row.months.map((month, index) => (
+            <li key={month.label} className="flex items-center gap-2 text-[13px] tabular-nums">
+              <span className="w-14 shrink-0 text-[var(--ink-soft)]">{month.label}</span>
+              <span className="h-2 flex-1 overflow-hidden rounded-full bg-[var(--line)]">
+                <span
+                  className={cn(
+                    "block h-full rounded-full",
+                    index === row.months.length - 1 ? "bg-[var(--brand-mark,var(--brand))]" : "bg-[var(--ink-soft)]/60",
+                  )}
+                  style={{ width: `${Math.max(0, (month.revenue / max) * 100)}%` }}
+                />
+              </span>
+              <span className={cn("w-20 shrink-0 text-right text-[var(--ink)]", month.revenue < 0 && "text-[var(--bad-fg)]")}>
+                {formatCurrencyCompact(month.revenue, locale)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[13px]">
+        {facts.map(([label, value]) => (
+          <div key={label} className="flex min-w-0 justify-between gap-2">
+            <dt className="truncate text-[var(--ink-soft)]">{label}</dt>
+            <dd className="shrink-0 tabular-nums text-[var(--ink)]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] text-[var(--ink-soft)]">{copy.colPrice}</span>
+        <PriceCell key={`${row.id}:${row.purchasePrice ?? ""}`} row={row} copy={copy} phone />
+      </div>
     </div>
   );
 }
@@ -268,7 +388,7 @@ function Sparkline({ months, locale }: { months: FleetRow["months"]; locale: Loc
   );
 }
 
-function PriceCell({ row, copy }: { row: FleetRow; copy: Messages["valuation"] }) {
+function PriceCell({ row, copy, phone = false }: { row: FleetRow; copy: Messages["valuation"]; phone?: boolean }) {
   const saved = row.purchasePrice != null ? String(row.purchasePrice) : "";
   const [value, setValue] = useState(saved);
   const dirty = value.trim() !== saved;
@@ -286,20 +406,28 @@ function PriceCell({ row, copy }: { row: FleetRow; copy: Messages["valuation"] }
         onChange={(event) => setValue(event.target.value)}
         placeholder={copy.pricePlaceholder}
         aria-label={`${copy.colPrice} · ${row.plateNumber}`}
-        className="h-7 w-24 rounded-md border border-transparent bg-transparent px-2 text-right text-[12.5px] tabular-nums text-[var(--ink)] outline-none transition placeholder:text-[var(--ink-soft)] hover:border-[var(--line-strong)] focus:border-[var(--brand)] focus:bg-[var(--surface)]"
+        className={
+          phone
+            ? "h-11 w-32 rounded-[var(--control-radius)] border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-right text-[15px] tabular-nums text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)] focus:border-[var(--brand)]"
+            : "h-7 w-24 rounded-md border border-transparent bg-transparent px-2 text-right text-[12.5px] tabular-nums text-[var(--ink)] outline-none transition placeholder:text-[var(--ink-soft)] hover:border-[var(--line-strong)] focus:border-[var(--brand)] focus:bg-[var(--surface)]"
+        }
       />
-      {dirty ? <SaveButton copy={copy} /> : null}
+      {dirty ? <SaveButton copy={copy} phone={phone} /> : null}
     </form>
   );
 }
 
-function SaveButton({ copy }: { copy: Messages["valuation"] }) {
+function SaveButton({ copy, phone = false }: { copy: Messages["valuation"]; phone?: boolean }) {
   const { pending } = useFormStatus();
   return (
     <button
       type="submit"
       disabled={pending}
-      className="h-7 rounded-md bg-[var(--brand)] px-2 text-[11px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+      className={
+        phone
+          ? "h-11 rounded-[var(--control-radius)] bg-[var(--ink)] px-4 text-[15px] font-semibold text-white disabled:opacity-60"
+          : "h-7 rounded-md bg-[var(--brand)] px-2 text-[11px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+      }
     >
       {pending ? copy.priceSaving : copy.priceSave}
     </button>

@@ -151,6 +151,9 @@ export function RentalEstimateTool({
   // parsed to a number (blank → 0) wherever it is used.
   const [parkingInput, setParkingInput] = useState("");
   const [methodOpen, setMethodOpen] = useState(false);
+  // Phone only: once a car is picked the four pickers fold into one line,
+  // so the result is the first screen (mobile design 2026-12: 结果优先).
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [hovered, setHovered] = useState<number | null>(null);
   const [building, setBuilding] = useState(false);
   const [downloadError, setDownloadError] = useState(false);
@@ -318,6 +321,32 @@ export function RentalEstimateTool({
   return (
     <div className="space-y-5">
       {/* ---------- picker ---------- */}
+      {estimate && !pickerOpen ? (
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          aria-expanded={false}
+          aria-controls="re-picker"
+          className="tap-press flex min-h-[52px] w-full items-center gap-3 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-left lg:hidden"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-medium text-[var(--ink)]">
+              {estimate.year} {estimate.make} {estimate.model}
+            </span>
+            <span className="mt-0.5 block truncate text-[13px] text-[var(--ink-soft)]">
+              {cityName(copy, estimate.market)}
+            </span>
+          </span>
+          <span className="shrink-0 text-[14px] font-medium text-[var(--brand)]">{copy.changeCar}</span>
+        </button>
+      ) : null}
+      <div
+        id="re-picker"
+        className={cn(
+          "rounded-[var(--radius-card)] border",
+          estimate && !pickerOpen && "max-lg:hidden",
+        )}
+      >
       <div className="rounded-[var(--radius-card)] border border-[var(--line)] bg-[var(--surface)] p-4 shadow-[0_1px_2px_rgba(17,19,24,0.04)] sm:p-5">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -392,7 +421,10 @@ export function RentalEstimateTool({
               id="re-year"
               className={selectClass}
               value={year}
-              onChange={(event) => setYear(event.target.value)}
+              onChange={(event) => {
+                setYear(event.target.value);
+                if (event.target.value) setPickerOpen(false);
+              }}
             >
               <option value="">{copy.yearLabel}</option>
               {years.map((item) => (
@@ -408,6 +440,7 @@ export function RentalEstimateTool({
             </p>
           </div>
         </div>
+      </div>
       </div>
 
       {!estimate ? (
@@ -477,7 +510,7 @@ export function RentalEstimateTool({
                 step={1}
                 value={commission}
                 onChange={(event) => setCommission(Number(event.target.value))}
-                className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-[var(--accent-soft-strong)] accent-[var(--brand)]"
+                className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-full bg-[var(--accent-soft-strong)] accent-[var(--brand)] [@media(hover:none)]:appearance-auto [@media(hover:none)]:bg-transparent"
               />
               <p className="mt-2.5 text-xs leading-5 text-[var(--ink-soft)]">
                 {copy.commissionHint}
@@ -625,7 +658,7 @@ export function RentalEstimateTool({
           {/* ---------- stats ---------- */}
           <div
             className={cn(
-              "grid gap-3 sm:grid-cols-2",
+              "grid grid-cols-2 gap-2.5 sm:gap-3",
               estimate.value === null ? "lg:grid-cols-3" : "lg:grid-cols-4",
             )}
           >
@@ -679,7 +712,7 @@ export function RentalEstimateTool({
               type="button"
               onClick={downloadReport}
               disabled={building}
-              className="inline-flex min-h-[var(--tap-min)] items-center justify-center rounded-[var(--control-radius)] bg-[var(--brand)] px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-[var(--tap-min)] items-center justify-center rounded-[var(--control-radius)] bg-[var(--brand)] px-5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 max-lg:w-full max-lg:bg-[var(--ink)] max-lg:text-[15px]"
             >
               {building ? copy.downloadingAction : copy.downloadAction}
             </button>

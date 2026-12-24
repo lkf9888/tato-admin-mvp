@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { MobilePageHeader } from "@/components/mobile-chrome";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -82,15 +83,17 @@ export function NewOwnerForm({ locale }: { locale: Locale }) {
   }
 
   return (
-    <div className="max-w-2xl p-4 sm:p-6">
-      <div className="mb-6">
+    <div className="max-w-2xl p-4 max-sm:p-3 sm:p-6">
+      {/* Phone: the top bar carries the title and the way back. */}
+      <MobilePageHeader title={labels.title} />
+      <div className="mb-6 max-sm:hidden">
         <Link href="/owners" className="text-sm text-[var(--ink-soft)] hover:text-[var(--ink)]">
           &lt; {labels.back}
         </Link>
         <h1 className="mt-2 text-2xl font-semibold">{labels.title}</h1>
       </div>
 
-      <div className="card space-y-4 p-6">
+      <div className="card space-y-4 p-6 max-sm:p-4">
         <div>
           <label className="label">{labels.fields.name}</label>
           <input
@@ -119,7 +122,7 @@ export function NewOwnerForm({ locale }: { locale: Locale }) {
           <textarea className="input" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} />
         </div>
         {error ? <div className="text-sm text-red-600">{error}</div> : null}
-        <div className="flex gap-2 pt-2">
+        <div className="flex gap-2 pt-2 max-sm:[&>*]:h-11 max-sm:[&>*]:flex-1 max-sm:[&>*]:text-[15px]">
           <button className="btn-primary" onClick={save} disabled={!name.trim() || saving}>
             {saving ? labels.saving : labels.create}
           </button>

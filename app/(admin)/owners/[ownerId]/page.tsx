@@ -112,6 +112,29 @@ export default async function OwnerEditPage({ params, searchParams }: { params: 
       .length,
   };
 
+  // The phone's 流水 view: the balance owed and the latest lines. The
+  // balance is the same sum the owners list shows.
+  const [balanceSum, recentLedger] = await Promise.all([
+    prisma.ownerLedgerItem.aggregate({
+      where: { workspaceId: workspace.id, ownerId: owner.id },
+      _sum: { amount: true },
+    }),
+    prisma.ownerLedgerItem.findMany({
+      where: { workspaceId: workspace.id, ownerId: owner.id },
+      orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
+      take: 8,
+      select: {
+        id: true,
+        kind: true,
+        amount: true,
+        occurredAt: true,
+        note: true,
+        vehicle: { select: { plateNumber: true } },
+        order: { select: { renterName: true } },
+      },
+    }),
+  ]);
+
   const allVehicles = await prisma.vehicle.findMany({
     where: { workspaceId: workspace.id },
     orderBy: [{ plateNumber: "asc" }, { nickname: "asc" }],
@@ -133,6 +156,17 @@ export default async function OwnerEditPage({ params, searchParams }: { params: 
   return (
     <OwnerEditor
       locale={locale}
+      balance={balanceSum._sum.amount ?? 0}
+      operatorName={workspace.name?.trim() || "TATO"}
+      recentLedger={recentLedger.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        amount: item.amount,
+        occurredAt: item.occurredAt.toISOString(),
+        note: item.note,
+        plate: item.vehicle?.plateNumber ?? null,
+        renterName: item.order?.renterName ?? null,
+      }))}
       owner={{
         id: owner.id,
         name: owner.name,

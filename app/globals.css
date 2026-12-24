@@ -616,13 +616,13 @@ a[class*="rounded-2xl"],
    so the intent stays visible in one place and reverts in one place.
    --------------------------------------------------------------- */
 @media (max-width: 640px) {
+  /* 12px since the 2026-12 phone redesign (batch 2): its floor is 12
+     everywhere, and the 11 / 11.5 this used to give also overrode a
+     page's own max-sm: size, which comes earlier in the sheet. */
   .text-\[9px\],
-  .text-\[10px\] {
-    font-size: 11px;
-  }
-
+  .text-\[10px\],
   .text-\[10\.5px\] {
-    font-size: 11.5px;
+    font-size: 12px;
   }
 
   .text-\[11px\],
@@ -634,7 +634,7 @@ a[class*="rounded-2xl"],
      above misses it. It is the label above every fact on the trip
      page -- the last thing that should be unreadable. */
   .t-eyebrow {
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 

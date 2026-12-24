@@ -126,7 +126,7 @@ export function VehicleEditDialog({
           </button>
         </div>
 
-        <form action={handleSave} className="grid gap-3 p-4 text-[12px]">
+        <form action={handleSave} className="grid gap-3 p-4 text-[12px] max-sm:text-[15px]">
           <input type="hidden" name="id" value={vehicle.id} />
 
           <DialogSection title={locale === "en" ? "Vehicle identity" : locale === "zh-Hant" ? "基礎資訊" : "基础信息"}>
@@ -171,14 +171,14 @@ export function VehicleEditDialog({
                 className="mt-0.5 h-4 w-4"
               />
               <span className="min-w-0">
-                <span className="block text-[12px] font-semibold text-[var(--ink)]">
+                <span className="block text-[12px] font-semibold text-[var(--ink)] max-sm:text-[14px]">
                   {locale === "en"
                     ? "Archive this vehicle"
                     : locale === "zh-Hant"
                       ? "封存這台車"
                       : "归档这台车"}
                 </span>
-                <span className="block text-[11px] leading-4 text-[var(--ink-soft)]">
+                <span className="block text-[11px] leading-4 text-[var(--ink-soft)] max-sm:text-[13px] max-sm:leading-5">
                   {locale === "en"
                     ? "CSV imports skip its rows and booking email stops filing new trips against it. Existing orders and history are kept."
                     : locale === "zh-Hant"
@@ -288,16 +288,16 @@ export function VehicleEditDialog({
             </DialogField>
           </DialogSection>
 
-          <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--line)] pt-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--line)] pt-3 max-sm:sticky max-sm:-bottom-4 max-sm:z-10 max-sm:-mx-4 max-sm:bg-[var(--surface)] max-sm:px-4 max-sm:pb-4">
             <button
               type="button"
-              className="inline-flex min-h-9 items-center justify-center rounded-md border border-[var(--line)] bg-white px-3 text-[12px] font-semibold text-[var(--ink-mid)] transition hover:bg-[var(--surface-muted)]"
+              className="inline-flex min-h-9 items-center justify-center rounded-md border border-[var(--line)] bg-white px-3 text-[12px] font-semibold text-[var(--ink-mid)] max-sm:h-11 max-sm:flex-1 max-sm:text-[15px] transition hover:bg-[var(--surface-muted)]"
               onClick={() => setOpen(false)}
             >
               {closeLabel}
             </button>
             <button
-              className="inline-flex min-h-9 items-center justify-center rounded-md bg-[var(--ink)] px-3 text-[12px] font-semibold text-white transition hover:bg-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex min-h-9 items-center justify-center rounded-md bg-[var(--ink)] px-3 text-[12px] font-semibold text-white max-sm:h-11 max-sm:flex-1 max-sm:text-[15px] transition hover:bg-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
               disabled={isSaving}
             >
               {isSaving ? savingLabel : messages.saveChanges}
@@ -328,7 +328,7 @@ export function VehicleEditDialog({
 function DialogField({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block min-w-0">
-      <span className="mb-1 block truncate text-[10px] font-semibold leading-4 text-[var(--ink-soft)]">
+      <span className="mb-1 block truncate text-[10px] font-semibold leading-4 text-[var(--ink-soft)] max-sm:text-[13px] max-sm:leading-5">
         {label}
       </span>
       {children}
@@ -345,7 +345,7 @@ function DialogSection({
 }) {
   return (
     <fieldset className="border-t border-[var(--line)] pt-3 first:border-t-0 first:pt-0">
-      <legend className="px-0 text-[11px] font-semibold tracking-[0.08em] text-[var(--ink-mid)]">
+      <legend className="px-0 text-[11px] font-semibold tracking-[0.08em] text-[var(--ink-mid)] max-sm:text-[13px] max-sm:tracking-normal">
         {title}
       </legend>
       <div className="mt-2 grid gap-2 md:grid-cols-3">{children}</div>

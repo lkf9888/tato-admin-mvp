@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import { Fragment, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
@@ -11,7 +12,7 @@ import {
 } from "@/app/(admin)/vehicle-roi/margin/actions";
 import { getLocaleTag, getMessages, type Locale } from "@/lib/i18n";
 import { PAYABLE_INTERVALS } from "@/lib/vehicle-margin";
-import { cn, formatCurrency } from "@/lib/utils";
+import { cn, formatCurrency, formatCurrencyCompact } from "@/lib/utils";
 
 type Cell = { month: string; revenue: number; owner: number; payables: number; margin: number };
 type Row = { key: string; label: string; fleet: boolean; cells: Cell[] };
@@ -58,6 +59,8 @@ export function VehicleMarginView({
   const [adding, setAdding] = useState(false);
   const [pending, startTransition] = useTransition();
   const money = (value: number) => formatCurrency(value, locale);
+  // Whole dollars on the phone list: cents widen every row for nothing.
+  const short = (value: number) => formatCurrencyCompact(value, locale);
   const run = (fn: () => Promise<unknown>) => startTransition(async () => {
     await fn();
     router.refresh();
@@ -67,7 +70,60 @@ export function VehicleMarginView({
 
   return (
     <div className="space-y-5">
-      <div className="overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+      {/* Phone (mobile design 2026-12): one car per row with its total for
+          the period; a tap lists its months, each with revenue, owner's
+          share and bills underneath. */}
+      {rows.length === 0 ? null : (
+        <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] tabular-nums lg:hidden">
+          {rows.map((row) => {
+            const total = row.cells.reduce((sum, c) => sum + c.margin, 0);
+            const expanded = open === row.key;
+            return (
+              <li key={row.key} className="border-t border-[var(--line)] first:border-t-0">
+                <button
+                  type="button"
+                  onClick={() => setOpen(expanded ? null : row.key)}
+                  aria-expanded={expanded}
+                  className="tap-press flex min-h-[52px] w-full items-center gap-3 px-3.5 py-2.5 text-left"
+                >
+                  <span className={cn("min-w-0 flex-1 truncate text-[15px] font-medium text-[var(--ink)]", row.fleet && "italic text-[var(--ink-soft)]")}>
+                    {row.label}
+                  </span>
+                  <span className={cn("shrink-0 text-[15px] font-semibold", total < 0 ? "text-[var(--bad-fg)]" : "text-[var(--ink)]")}>
+                    {short(total)}
+                  </span>
+                  <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-[var(--ink-soft)]/70 transition-transform", expanded && "rotate-90")} />
+                </button>
+                {expanded ? (
+                  <ul className="divide-y divide-[var(--line)] border-t border-[var(--line)] bg-[var(--surface-muted)]">
+                    {[...row.cells].reverse().map((c) => (
+                      <li key={c.month} className="px-3.5 py-2">
+                        <div className="flex justify-between text-[14px]">
+                          <span className="font-medium text-[var(--ink)]">{monthLabel(c.month, locale)}</span>
+                          <span className={cn("font-semibold", c.margin < 0 ? "text-[var(--bad-fg)]" : "text-[var(--ink)]")}>
+                            {c.revenue || c.owner || c.payables ? short(c.margin) : "—"}
+                          </span>
+                        </div>
+                        {c.revenue || c.owner || c.payables ? (
+                          <p className="mt-0.5 text-[12px] text-[var(--ink-soft)]">
+                            {t.revenue} {short(c.revenue)} · − {t.owner} {short(c.owner)}
+                            {c.payables ? ` · − ${t.bills} ${short(c.payables)}` : ""}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            );
+          })}
+          <li className="flex min-h-[52px] items-center justify-between border-t border-[var(--line)] px-3.5 py-2.5 text-[15px] font-semibold">
+            <span>{t.total}</span>
+            <span className="pr-7">{short(totals.reduce((a, b) => a + b, 0))}</span>
+          </li>
+        </ul>
+      )}
+      <div className={cn("overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--surface)]", rows.length > 0 && "max-lg:hidden")}>
         {rows.length === 0 ? (
           <p className="px-3 py-6 text-center text-[13px] text-[var(--ink-soft)]">{t.noData}</p>
         ) : (
@@ -199,7 +255,7 @@ export function VehicleMarginView({
         ) : (
           <ul className="divide-y divide-[var(--line)] rounded-lg border border-[var(--line)] bg-[var(--surface)]">
             {bills.map((bill) => (
-              <li key={bill.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-[12.5px]", bill.stopped && "opacity-60")}>
+              <li key={bill.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-[12.5px] max-lg:gap-y-2 max-lg:py-3 max-lg:text-[15px]", bill.stopped && "opacity-60")}>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium text-[var(--ink)]">{bill.name}</div>
                   <div className="text-[11.5px] text-[var(--ink-soft)]">
@@ -221,18 +277,18 @@ export function VehicleMarginView({
                 {canEditBills ? (
                   <div className="flex gap-1">
                     {bill.nextDue && !bill.stopped ? (
-                      <button type="button" className="btn-secondary text-[12px]" disabled={pending}
+                      <button type="button" className="btn-secondary text-[12px] max-lg:min-h-11 max-lg:text-[14px]" disabled={pending}
                         onClick={() => run(() => markPayablePaidAction(bill.id, bill.nextDue!))}>
                         {t.markPaid}
                       </button>
                     ) : null}
                     {!bill.stopped ? (
-                      <button type="button" className="btn-secondary text-[12px]" disabled={pending}
+                      <button type="button" className="btn-secondary text-[12px] max-lg:min-h-11 max-lg:text-[14px]" disabled={pending}
                         onClick={() => run(() => stopPayableAction(bill.id))}>
                         {t.stop}
                       </button>
                     ) : null}
-                    <button type="button" className="btn-danger text-[12px]" disabled={pending}
+                    <button type="button" className="btn-danger text-[12px] max-lg:min-h-11 max-lg:text-[14px]" disabled={pending}
                       onClick={() => {
                         if (window.confirm(t.confirmRemove)) run(() => deletePayableAction(bill.id));
                       }}>

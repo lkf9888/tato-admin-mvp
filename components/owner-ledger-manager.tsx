@@ -298,6 +298,11 @@ function sortLedgerItems(items: LedgerItem[]) {
   );
 }
 
+/** The ledger's own names for each kind of line, for other pages that list a few. */
+export function ownerLedgerKindLabels(locale: Locale, operatorName: string) {
+  return copy(locale, operatorName).kindLabels;
+}
+
 /** How a net-earning line was arrived at, keyed by ledger item id. */
 export type NetEarningBreakdown = Record<
   string,
@@ -321,6 +326,7 @@ export function OwnerLedgerManager({
   ownerSelectRoute = "query",
   recurringRules = [],
   ownerEmail = null,
+  initialCreate = null,
 }: {
   locale: Locale;
   owners: OwnerOption[];
@@ -336,10 +342,19 @@ export function OwnerLedgerManager({
   recurringRules?: RecurringRule[];
   /** Where the statement email goes; null when the owner has none. */
   ownerEmail?: string | null;
+  /** Open the new-line form on arrival: the owner page's phone buttons
+   *  (记一笔 / 记录付款) land here with it set. */
+  initialCreate?: "expense" | "payment" | null;
 }) {
   const labels = copy(locale, operatorName);
   const router = useRouter();
-  const [modal, setModal] = useState<ModalState>(null);
+  const [modal, setModal] = useState<ModalState>(() =>
+    initialCreate === "expense"
+      ? { mode: "create", kind: OwnerLedgerKind.EXPENSE_REIMBURSEMENT }
+      : initialCreate === "payment"
+        ? { mode: "create", kind: OwnerLedgerKind.SETTLEMENT_PAYMENT }
+        : null,
+  );
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");

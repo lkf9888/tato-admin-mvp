@@ -60,6 +60,9 @@ export function InvestmentRankingTool({
   const [maxPrice, setMaxPrice] = useState("");
   const [fixed, setFixed] = useState<FixedCosts>({ ...DEFAULT_FIXED_COSTS });
   const [assumptionsOpen, setAssumptionsOpen] = useState(false);
+  // Phone only: the filters fold away so the ranking is the first screen
+  // (mobile design 2026-12: 筛选折叠, 结果优先). Desktop always shows them.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
@@ -132,7 +135,33 @@ export function InvestmentRankingTool({
   return (
     <div className="space-y-3">
       {/* ---------- controls ---------- */}
-      <div className={cn(card, "p-4 sm:p-5")}>
+      <button
+        type="button"
+        onClick={() => setFiltersOpen((open) => !open)}
+        aria-expanded={filtersOpen}
+        aria-controls="ir-filters"
+        className="tap-press flex min-h-[52px] w-full items-center gap-3 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-2.5 text-left lg:hidden"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-medium text-[var(--ink)]">{copy.filtersToggle}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-[var(--ink-soft)]">
+            {cityName(market)} · {money(budget)} ·{" "}
+            {
+              {
+                totalRoi: copy.sortTotalRoi,
+                cashYield: copy.sortCashYield,
+                netCash: copy.sortNetCash,
+                budgetReturn: copy.sortBudgetReturn,
+              }[sortBy]
+            }
+            {ownerView ? ` · ${copy.perspectiveOwner}` : ""}
+          </span>
+        </span>
+        <span aria-hidden className={cn("text-[var(--ink-soft)] transition-transform", filtersOpen && "rotate-90")}>
+          ›
+        </span>
+      </button>
+      <div id="ir-filters" className={cn(card, "p-4 sm:p-5", !filtersOpen && "max-lg:hidden")}>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <label className={labelClass} htmlFor="ir-city">
@@ -201,7 +230,7 @@ export function InvestmentRankingTool({
                   max={50}
                   value={commission}
                   onChange={(event) => setCommission(Number(event.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-[var(--accent-soft-strong)] accent-[var(--brand)]"
+                  className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-[var(--accent-soft-strong)] accent-[var(--brand)] [@media(hover:none)]:appearance-auto [@media(hover:none)]:bg-transparent"
                   aria-label={copy.commissionLabel}
                 />
                 <span className="text-[12px] font-semibold tabular-nums text-[var(--ink)]">
@@ -360,7 +389,76 @@ export function InvestmentRankingTool({
           <p className="mt-1.5 text-sm text-[var(--ink-soft)]">{copy.emptyCopy}</p>
         </div>
       ) : (
-        <div className={cn(card, "overflow-hidden")}>
+        <>
+        {/* Phone: one car per row — rank, car, price and net cash, ROI on
+            the right; a tap opens the same breakdown as the table row. */}
+        <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] lg:hidden">
+          {rows.map(({ row, rank }) => {
+            const key = overrideKey(row.make, row.model, row.year);
+            const open = expanded === key;
+            const turo = row.source.kind === "turo-model" || row.source.kind === "turo-category";
+            return (
+              <li key={key} className="border-t border-[var(--line)] first:border-t-0">
+                <button
+                  type="button"
+                  onClick={() => setExpanded(open ? null : key)}
+                  aria-expanded={open}
+                  className="tap-press flex min-h-[56px] w-full items-center gap-3 px-3.5 py-2.5 text-left"
+                >
+                  <span className="w-7 shrink-0 text-[13px] tabular-nums text-[var(--ink-soft)]">{rank}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-[15px] font-medium leading-snug text-[var(--ink)]">
+                        {row.year} {row.make} {row.model}
+                      </span>
+                      {turo ? (
+                        <span className="shrink-0 rounded-full bg-[var(--surface-muted)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ink-soft)]">
+                          {copy.turoBadge}
+                        </span>
+                      ) : null}
+                      {row.priceIsOverride ? (
+                        <span className="shrink-0 text-[12px] font-semibold text-[var(--brand)]">✎</span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[13px] leading-snug tabular-nums text-[var(--ink-soft)]">
+                      {copy.colPrice} {money(row.price)} · {copy.colNet} {money(row.netCash)}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 text-[15px] font-semibold tabular-nums",
+                      row.totalRoi > 0 ? "text-[var(--ok-fg)]" : "text-[var(--bad-fg)]",
+                    )}
+                  >
+                    {percent(row.totalRoi)}
+                  </span>
+                </button>
+                {open ? (
+                  <div className="border-t border-[var(--line)] bg-[var(--surface-muted)] px-3.5 py-3">
+                    <RankDetail
+                      row={row}
+                      copy={copy}
+                      money={money}
+                      locale={locale}
+                      ownerView={ownerView}
+                      bodyNames={bodyNames}
+                      override={overrides[key]}
+                      onOverride={(value) =>
+                        setOverrides((current) => {
+                          const next = { ...current };
+                          if (value == null) delete next[key];
+                          else next[key] = value;
+                          return next;
+                        })
+                      }
+                    />
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        <div className={cn(card, "overflow-hidden max-lg:hidden")}>
           {/* Wide table, narrow phones: the table scrolls inside its own
               box rather than pushing the page sideways. */}
           <div className="overflow-x-auto">
@@ -412,6 +510,7 @@ export function InvestmentRankingTool({
             </table>
           </div>
         </div>
+        </>
       )}
 
       {/* ---------- caveats ---------- */}
@@ -469,20 +568,6 @@ function RankRow({
   onOverride: (value: number | null) => void;
 }) {
   const runningCosts = row.maintenance + row.repairs + row.fixedTotal;
-  const lines: Array<[string, string, boolean?]> = [
-    [copy.detailRevenue, money(row.grossRevenue)],
-    ...(ownerView
-      ? ([[copy.detailCommission, `− ${money(row.grossRevenue - row.revenue)}`]] as Array<
-          [string, string]
-        >)
-      : []),
-    [copy.detailMaintenance, `− ${money(row.maintenance)}`],
-    [copy.detailRepairs, `− ${money(row.repairs)}`],
-    [copy.detailFixed, `− ${money(row.fixedTotal)}`],
-    [copy.detailNetCash, money(row.netCash), true],
-    [copy.detailDepreciation, `− ${money(row.depreciation)}`],
-    [copy.detailTotal, money(row.totalReturn), true],
-  ];
 
   return (
     <>
@@ -538,91 +623,140 @@ function RankRow({
       {open ? (
         <tr className="border-b border-[var(--line)] bg-[var(--surface-muted)]">
           <td colSpan={10} className="px-3 py-4 sm:px-5">
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <div>
-                <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-soft)]">
-                  {copy.detailTitle}
-                </p>
-                <dl className="mt-2.5 space-y-1">
-                  {lines.map(([label, value, strong]) => (
-                    <div
-                      key={label}
-                      className={cn(
-                        "flex justify-between gap-6 py-1 text-[13px]",
-                        strong && "border-t border-[var(--line)] pt-1.5 font-semibold",
-                      )}
-                    >
-                      <dt className={strong ? "text-[var(--ink)]" : "text-[var(--ink-soft)]"}>
-                        {label}
-                      </dt>
-                      <dd className="tabular-nums text-[var(--ink)]">{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-
-              <div className="space-y-3">
-                <div>
-                  <label
-                    className="mb-1.5 block text-[12px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-soft)]"
-                    htmlFor={`price-${row.make}-${row.model}-${row.year}`}
-                  >
-                    {copy.detailPriceLabel}
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      id={`price-${row.make}-${row.model}-${row.year}`}
-                      type="number"
-                      min={0}
-                      step={500}
-                      value={override ?? Math.round(row.price)}
-                      onChange={(event) => {
-                        const value = Number(event.target.value);
-                        onOverride(Number.isFinite(value) && value > 0 ? value : null);
-                      }}
-                      className="h-10 w-40 rounded-[var(--control-radius)] border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--ink)] outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)]"
-                    />
-                    {row.priceIsOverride ? (
-                      <button
-                        type="button"
-                        onClick={() => onOverride(null)}
-                        className="text-[12px] font-medium text-[var(--brand)]"
-                      >
-                        {copy.detailPriceReset}
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="mt-1.5 max-w-md text-[12px] leading-5 text-[var(--ink-soft)]">
-                    {copy.detailPriceHint}
-                  </p>
-                </div>
-
-                <dl className="space-y-1 text-[13px]">
-                  <div className="flex justify-between gap-6">
-                    <dt className="text-[var(--ink-soft)]">{copy.detailKm}</dt>
-                    <dd className="tabular-nums text-[var(--ink)]">
-                      {Math.round(row.annualKm).toLocaleString(getLocaleTag(locale))} km
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-6">
-                    <dt className="text-[var(--ink-soft)]">{copy.detailPayback}</dt>
-                    <dd className="tabular-nums text-[var(--ink)]">
-                      {Number.isFinite(row.paybackYears)
-                        ? fill(copy.detailPaybackYears, { years: row.paybackYears.toFixed(1) })
-                        : copy.detailPaybackNever}
-                    </dd>
-                  </div>
-                </dl>
-
-                <p className="text-[12px] leading-5 text-[var(--ink-soft)]">
-                  {describeSource(row, copy, bodyNames, money)}
-                </p>
-              </div>
-            </div>
+            <RankDetail
+              row={row}
+              copy={copy}
+              money={money}
+              locale={locale}
+              ownerView={ownerView}
+              bodyNames={bodyNames}
+              override={override}
+              onOverride={onOverride}
+            />
           </td>
         </tr>
       ) : null}
     </>
+  );
+}
+
+/** What a row opens to: how the number is built, the price field, the source. */
+function RankDetail({
+  row,
+  copy,
+  money,
+  locale,
+  ownerView,
+  bodyNames,
+  override,
+  onOverride,
+}: {
+  row: RankedVehicle;
+  copy: Messages["investmentRanking"];
+  money: (value: number) => string;
+  locale: Locale;
+  ownerView: boolean;
+  bodyNames: BodyNames;
+  override?: number;
+  onOverride: (value: number | null) => void;
+}) {
+  const lines: Array<[string, string, boolean?]> = [
+    [copy.detailRevenue, money(row.grossRevenue)],
+    ...(ownerView
+      ? ([[copy.detailCommission, `− ${money(row.grossRevenue - row.revenue)}`]] as Array<
+          [string, string]
+        >)
+      : []),
+    [copy.detailMaintenance, `− ${money(row.maintenance)}`],
+    [copy.detailRepairs, `− ${money(row.repairs)}`],
+    [copy.detailFixed, `− ${money(row.fixedTotal)}`],
+    [copy.detailNetCash, money(row.netCash), true],
+    [copy.detailDepreciation, `− ${money(row.depreciation)}`],
+    [copy.detailTotal, money(row.totalReturn), true],
+  ];
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div>
+        <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-soft)]">
+          {copy.detailTitle}
+        </p>
+        <dl className="mt-2.5 space-y-1">
+          {lines.map(([label, value, strong]) => (
+            <div
+              key={label}
+              className={cn(
+                "flex justify-between gap-6 py-1 text-[13px]",
+                strong && "border-t border-[var(--line)] pt-1.5 font-semibold",
+              )}
+            >
+              <dt className={strong ? "text-[var(--ink)]" : "text-[var(--ink-soft)]"}>
+                {label}
+              </dt>
+              <dd className="tabular-nums text-[var(--ink)]">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <div className="space-y-3">
+        <div>
+          <label
+            className="mb-1.5 block text-[12px] font-semibold uppercase tracking-[0.12em] text-[var(--ink-soft)]"
+            htmlFor={`price-${row.make}-${row.model}-${row.year}`}
+          >
+            {copy.detailPriceLabel}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id={`price-${row.make}-${row.model}-${row.year}`}
+              type="number"
+              min={0}
+              step={500}
+              value={override ?? Math.round(row.price)}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                onOverride(Number.isFinite(value) && value > 0 ? value : null);
+              }}
+              className="h-10 w-40 rounded-[var(--control-radius)] border border-[var(--line-strong)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--ink)] outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand-soft)]"
+            />
+            {row.priceIsOverride ? (
+              <button
+                type="button"
+                onClick={() => onOverride(null)}
+                className="text-[12px] font-medium text-[var(--brand)]"
+              >
+                {copy.detailPriceReset}
+              </button>
+            ) : null}
+          </div>
+          <p className="mt-1.5 max-w-md text-[12px] leading-5 text-[var(--ink-soft)]">
+            {copy.detailPriceHint}
+          </p>
+        </div>
+
+        <dl className="space-y-1 text-[13px]">
+          <div className="flex justify-between gap-6">
+            <dt className="text-[var(--ink-soft)]">{copy.detailKm}</dt>
+            <dd className="tabular-nums text-[var(--ink)]">
+              {Math.round(row.annualKm).toLocaleString(getLocaleTag(locale))} km
+            </dd>
+          </div>
+          <div className="flex justify-between gap-6">
+            <dt className="text-[var(--ink-soft)]">{copy.detailPayback}</dt>
+            <dd className="tabular-nums text-[var(--ink)]">
+              {Number.isFinite(row.paybackYears)
+                ? fill(copy.detailPaybackYears, { years: row.paybackYears.toFixed(1) })
+                : copy.detailPaybackNever}
+            </dd>
+          </div>
+        </dl>
+
+        <p className="text-[12px] leading-5 text-[var(--ink-soft)]">
+          {describeSource(row, copy, bodyNames, money)}
+        </p>
+      </div>
+    </div>
   );
 }
 

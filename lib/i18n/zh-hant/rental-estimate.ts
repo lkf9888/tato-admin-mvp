@@ -28,6 +28,10 @@ export const rentalEstimateMessages = {
       colRoi: "年化回報",
       colPrice: "購車價",
       unassignedOwner: "未分配",
+      phoneSixMonths: "近 6 個月",
+      phoneSearch: "搜尋車輛或車主",
+      phoneSortLabel: "排序",
+      phoneMonthly: "逐月收益",
       pricePlaceholder: "填寫價格",
       priceSave: "儲存",
       priceSaving: "儲存中…",
@@ -36,6 +40,7 @@ export const rentalEstimateMessages = {
         "金額為扣除 Turo 分成後的淨收益。每公里收益只計有里程錶讀數的訂單；年化回報 = 近 12 個月淨收益 ÷ 購車價。",
     },
     rentalEstimate: {
+      changeCar: "更改",
       cityLabel: "城市",
       cityNames: {
         vancouver: "溫哥華",

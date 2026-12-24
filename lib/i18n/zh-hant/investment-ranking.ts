@@ -3,6 +3,7 @@
 
 export const investmentRankingMessages = {
     investmentRanking: {
+      filtersToggle: "篩選與假設",
       cityLabel: "城市",
       cityHintHome: "運營滿 10 個「車-月」的車型用我們自己的資料，其餘用 Turo 資料。",
       cityHintAway: "用 Turo 公佈的當地資料，並按 TATO 託管加成。",

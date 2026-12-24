@@ -226,7 +226,7 @@ export function StaffPayoutView({
           ]}
         />
         <div className="sm:text-right">
-          <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--ink-soft)]">
+          <p className="text-[10px] uppercase tracking-[0.18em] text-[var(--ink-soft)] max-sm:text-[12px] max-sm:tracking-normal">
             {summary.owed < 0 ? t.totalOverpaid : t.totalOwed}
           </p>
           <p className="text-2xl font-semibold tabular-nums text-[var(--ink)]">{money(Math.abs(summary.owed))}</p>
@@ -247,7 +247,7 @@ export function StaffPayoutView({
         </p>
       ) : (
       <section className="card flex flex-wrap items-end gap-3 p-4">
-        <label className="grid gap-1 text-xs text-[var(--ink-mid)]">
+        <label className="grid gap-1 text-xs text-[var(--ink-mid)] max-sm:text-[13px]">
           {t.defaultRate}
           <div className="flex gap-2">
             <input
@@ -260,32 +260,36 @@ export function StaffPayoutView({
               placeholder={t.notSet}
               className={`${fieldClass} w-32 tabular-nums`}
             />
-            <button className="btn-secondary min-h-9 px-3 text-sm" onClick={saveDefaultRate} disabled={savingRate}>
+            <button className="btn-secondary min-h-9 whitespace-nowrap px-3 text-sm" onClick={saveDefaultRate} disabled={savingRate}>
               {savingRate ? t.saving : t.save}
             </button>
           </div>
         </label>
-        <p className="pb-2 text-xs text-[var(--ink-soft)]">{t.defaultRateHint}</p>
+        <p className="pb-2 text-xs text-[var(--ink-soft)] max-sm:text-[13px]">{t.defaultRateHint}</p>
       </section>
       )}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex gap-1 rounded-md border border-[var(--line)] bg-white p-0.5" role="tablist">
+        {/* Phone: the three views as one full-width segment row (mobile
+            design, batch 2), the same switch the other pages use. */}
+        <div className="flex gap-1 rounded-md border border-[var(--line)] bg-white p-0.5 max-sm:grid max-sm:w-full max-sm:grid-cols-3 max-sm:gap-0.5 max-sm:rounded-[10px] max-sm:border-0 max-sm:bg-[var(--surface-muted)]" role="tablist">
           {(["tasks", "payments", "reimbursements"] as const).map((key) => (
             <button
               key={key}
               role="tab"
               aria-selected={tab === key}
               onClick={() => setTab(key)}
-              className={`rounded-[5px] px-3 py-1.5 text-sm font-semibold transition ${
-                tab === key ? "bg-[var(--ink)] text-white" : "text-[var(--ink-soft)] hover:bg-[var(--surface-muted)]"
+              className={`rounded-[5px] px-3 py-1.5 text-sm font-semibold transition max-sm:relative max-sm:h-9 max-sm:rounded-lg max-sm:py-0 max-sm:text-[14px] max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-1 max-sm:after:content-[''] ${
+                tab === key
+                  ? "bg-[var(--ink)] text-white max-sm:bg-[var(--surface)] max-sm:text-[var(--ink)] max-sm:shadow-sm"
+                  : "text-[var(--ink-soft)] hover:bg-[var(--surface-muted)]"
               }`}
             >
               {t.tabs[key]}
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-end gap-2 text-xs text-[var(--ink-mid)]">
+        <div className="flex flex-wrap items-end gap-2 text-xs text-[var(--ink-mid)] max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:text-[13px]">
           <label className="grid gap-1">
             {t.dateFrom}
             <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} className={fieldClass} />

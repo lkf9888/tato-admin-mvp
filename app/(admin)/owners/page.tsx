@@ -3,6 +3,8 @@ import Link from "next/link";
 import { textContains } from "@/lib/db-text";
 import { OwnersSearchInput } from "@/components/owners-search-input";
 import { QuickVehicleReimbursementButton } from "@/components/quick-vehicle-reimbursement-button";
+import { MobileIconButton, MobilePageHeader } from "@/components/mobile-chrome";
+import { ChevronRight, Plus } from "lucide-react";
 import { requireCurrentWorkspace } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n-server";
 import { materializeRecurringExpenses } from "@/lib/owner-ledger-recurring";
@@ -147,6 +149,14 @@ export default async function OwnersPage({
 
   return (
     <div className="max-w-5xl p-3 sm:p-6">
+      {/* Phone: a new owner is the top bar's ＋ (mobile design, batch 2). */}
+      <MobilePageHeader
+        actions={
+          <MobileIconButton label={labels.emptyCta} href="/owners/new">
+            <Plus className="h-5 w-5" aria-hidden />
+          </MobileIconButton>
+        }
+      />
       <div className="mb-4 flex flex-col gap-2 sm:mb-6 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <h1 className="sr-only">{labels.title}</h1>
         <div className="grid grid-cols-1 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:justify-end sm:gap-2">
@@ -174,7 +184,7 @@ export default async function OwnersPage({
                   .join(" "),
               }))}
           />
-          <Link href="/owners/new" className="btn-primary">
+          <Link href="/owners/new" className="btn-primary max-sm:hidden">
             {labels.addButton}
           </Link>
         </div>
@@ -200,7 +210,37 @@ export default async function OwnersPage({
           </Link>
         </div>
       ) : (
-        <div className="space-y-2">
+        <>
+        {/* Phone: one line per owner -- name, cars, balance (mobile design,
+            batch 2). The plates stay on the wide list and the owner page. */}
+        <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] sm:hidden">
+          {ownersWithBalance.map(({ owner, balance }) => (
+            <li key={owner.id} className="border-t border-[var(--line)] first:border-t-0">
+              <Link
+                href={`/owners/${owner.id}`}
+                className="tap-press flex min-h-[56px] items-center gap-3 px-3.5 py-2 active:bg-[var(--surface-muted)]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-semibold text-[var(--ink)]">{owner.name}</span>
+                  <span className="mt-0.5 block truncate text-[13px] text-[var(--ink-soft)]">
+                    {labels.vehicleCount(owner._count.vehicles)}
+                    {owner.shareLinks.length > 0 ? ` · ${labels.shareEnabled}` : ""}
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    "shrink-0 text-[15px] font-semibold tabular-nums",
+                    balance > 0 ? "text-[var(--ok-fg)]" : balance < 0 ? "text-[var(--warn-fg)]" : "text-[var(--ink-soft)]",
+                  )}
+                >
+                  {formatCurrency(balance, locale)}
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-[var(--ink-soft)]/70" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <div className="space-y-2 max-sm:hidden">
           {ownersWithBalance.map(({ owner, balance }) => (
             <Link
               key={owner.id}
@@ -257,6 +297,7 @@ export default async function OwnersPage({
             </Link>
           ))}
         </div>
+        </>
       )}
     </div>
   );

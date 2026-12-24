@@ -6,6 +6,7 @@
 export const investmentRankingMessages = {
   en: {
     investmentRanking: {
+      filtersToggle: "Filters and assumptions",
       cityLabel: "City",
       cityHintHome: "Our own history for models we have run 10+ months; Turo's figures for the rest.",
       cityHintAway: "Turo's figures for this city, raised for TATO management.",
@@ -96,6 +97,7 @@ export const investmentRankingMessages = {
   },
   zh: {
     investmentRanking: {
+      filtersToggle: "筛选与假设",
       cityLabel: "城市",
       cityHintHome: "运营满 10 个「车-月」的车型用我们自己的数据，其余用 Turo 数据。",
       cityHintAway: "用 Turo 公布的当地数据，并按 TATO 托管加成。",

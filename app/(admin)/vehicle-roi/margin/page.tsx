@@ -56,15 +56,15 @@ export default async function VehicleMarginPage({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="max-w-2xl text-[12.5px] text-[var(--ink-soft)]">{copy.intro}</p>
-        <div className="flex gap-1 text-[12px]">
+        <p className="max-w-2xl text-[12.5px] text-[var(--ink-soft)] max-lg:text-[13px]">{copy.intro}</p>
+        <div className="flex gap-1 text-[12px] max-lg:text-[14px]">
           {[6, 12].map((n) => (
             <Link
               key={n}
               href={n === 12 ? "/vehicle-roi/margin?months=12" : "/vehicle-roi/margin"}
               aria-current={monthCount === n ? "page" : undefined}
               className={cn(
-                "rounded-md px-2.5 py-1",
+                "rounded-md px-2.5 py-1 max-lg:flex max-lg:min-h-11 max-lg:items-center max-lg:px-3.5",
                 monthCount === n ? "bg-[var(--accent-soft-strong)] font-semibold" : "text-[var(--ink-mid)]",
               )}
             >
@@ -74,7 +74,15 @@ export default async function VehicleMarginPage({
         </div>
       </div>
 
-      <dl className="grid grid-cols-3 divide-x divide-[var(--line)] rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+      <dl className="grid grid-cols-2 gap-2.5 lg:hidden">
+        {stats.slice(0, 2).map((stat) => (
+          <div key={stat.label} className="min-w-0 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-3">
+            <dt className="truncate text-[13px] text-[var(--ink-soft)]">{stat.label}</dt>
+            <dd className="mt-1 truncate text-[20px] font-semibold tabular-nums text-[var(--ink)]">{stat.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="grid grid-cols-3 divide-x divide-[var(--line)] rounded-lg border border-[var(--line)] bg-[var(--surface)] max-lg:hidden">
         {stats.map((stat) => (
           <div key={stat.label} className="min-w-0 px-3 py-2">
             <dt className="truncate text-[10px] uppercase tracking-[0.14em] text-[var(--ink-soft)]">{stat.label}</dt>

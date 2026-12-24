@@ -21,10 +21,11 @@ import {
 import { getNetEarningFromFinancials, parseImportedOrderMetadata } from "@/lib/utils";
 
 type Params = Promise<{ ownerId: string }>;
+type SearchParams = Promise<{ add?: string }>;
 
-export default async function OwnerLedgerPage({ params }: { params: Params }) {
+export default async function OwnerLedgerPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const workspace = await requireCurrentWorkspace();
-  const [{ ownerId }, { locale }] = await Promise.all([params, getI18n()]);
+  const [{ ownerId }, { locale }, { add }] = await Promise.all([params, getI18n(), searchParams]);
 
   const [owner, owners] = await Promise.all([
     prisma.owner.findFirst({
@@ -163,6 +164,7 @@ export default async function OwnerLedgerPage({ params }: { params: Params }) {
       }))}
       shareToken={owner.shareLinks[0]?.token ?? null}
       ownerSelectRoute="ledger"
+      initialCreate={add === "expense" || add === "payment" ? add : null}
       ownerEmail={owner.email?.trim() || null}
       recurringRules={recurringRules.map((rule) => ({
         id: rule.id,

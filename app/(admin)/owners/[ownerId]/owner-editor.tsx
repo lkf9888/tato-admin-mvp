@@ -13,7 +13,10 @@ import {
   type FeeShareRow,
   type TripCorrections,
 } from "@/components/owner-fee-sharing-panel";
+import { MobilePageHeader } from "@/components/mobile-chrome";
+import { ownerLedgerKindLabels } from "@/components/owner-ledger-manager";
 import type { Locale } from "@/lib/i18n";
+import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { SEARCH_FIELD_PROPS } from "@/lib/search-field-props";
 
 type Owner = {
@@ -25,6 +28,18 @@ type Owner = {
   notes: string | null;
   shareToken: string | null;
 };
+
+type RecentLedgerRow = {
+  id: string;
+  kind: string;
+  amount: number;
+  occurredAt: string;
+  note: string | null;
+  plate: string | null;
+  renterName: string | null;
+};
+
+type PhoneTab = "ledger" | "statements" | "profile";
 
 type VehicleRow = {
   id: string;
@@ -38,6 +53,14 @@ function copy(locale: Locale) {
   return locale !== "en"
     ? {
         back: "车主分成",
+        phone: {
+          balance: "当前余额（应付车主）",
+          tabs: { ledger: "流水", statements: "月对账单", profile: "资料" },
+          allLedger: "全部流水",
+          emptyLedger: "还没有流水。",
+          addEntry: "记一笔",
+          recordPayment: "记录付款",
+        },
         saveFailed: "保存失败，请稍后再试。",
         assignmentFailed: "车辆绑定保存失败，请稍后再试。",
         confirmRevokeShare: "确定关闭这个共享链接吗？",
@@ -82,6 +105,14 @@ function copy(locale: Locale) {
       }
     : {
         back: "Owner revenue share",
+        phone: {
+          balance: "Balance (owed to owner)",
+          tabs: { ledger: "Ledger", statements: "Statements", profile: "Profile" },
+          allLedger: "Full ledger",
+          emptyLedger: "No ledger lines yet.",
+          addEntry: "Add a line",
+          recordPayment: "Record payment",
+        },
         saveFailed: "Save failed. Please try again.",
         assignmentFailed: "Vehicle assignment failed. Please try again.",
         confirmRevokeShare: "Revoke this share link?",
@@ -140,6 +171,9 @@ export function OwnerEditor({
   feeTripCorrections,
   ledgerDefaults,
   locale,
+  balance = 0,
+  recentLedger = [],
+  operatorName = "TATO",
 }: {
   owner: Owner;
   assignedVehicleIds: string[];
@@ -155,8 +189,19 @@ export function OwnerEditor({
   /** The workspace's default split, under this owner's exceptions. */
   ledgerDefaults?: React.ReactNode;
   locale: Locale;
+  /** What the ledger sums to: positive is owed to the owner. */
+  balance?: number;
+  /** The latest ledger lines, for the phone's 流水 view. */
+  recentLedger?: RecentLedgerRow[];
+  operatorName?: string;
 }) {
   const labels = copy(locale);
+  // Phone only (mobile design, batch 2): the balance on top, then one of
+  // three views -- ledger, statements, profile -- instead of a 5600px
+  // page. Wide screens keep every section, as before.
+  const [phoneTab, setPhoneTab] = useState<PhoneTab>("ledger");
+  const onPhone = (tab: PhoneTab) => (phoneTab === tab ? "" : "max-sm:hidden");
+  const kindLabels = ownerLedgerKindLabels(locale, operatorName);
   const router = useRouter();
   const [form, setForm] = useState({
     name: owner.name,
@@ -253,12 +298,104 @@ export function OwnerEditor({
   }
 
   return (
-    <div className="max-w-3xl space-y-6 p-4 sm:p-6">
-      <div>
+    <div className="max-w-3xl space-y-6 p-4 max-sm:space-y-3 max-sm:p-3 max-sm:pb-[88px] sm:p-6">
+      <MobilePageHeader title={owner.name} />
+      <div className="max-sm:hidden">
         <Link href="/owners" className="text-sm text-[var(--ink-soft)] hover:text-[var(--ink)]">
           &lt; {labels.back}
         </Link>
         <h1 className="mt-2 text-2xl font-semibold">{owner.name}</h1>
+      </div>
+
+      <div className="space-y-3 sm:hidden">
+        <div className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3.5">
+          <p className="text-[13px] text-[var(--ink-soft)]">{labels.phone.balance}</p>
+          <p
+            className={cn(
+              "mt-1 text-[28px] font-semibold leading-tight tabular-nums",
+              balance < 0 ? "text-[var(--warn-fg)]" : "text-[var(--ink)]",
+            )}
+          >
+            {formatCurrency(balance, locale)}
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-0.5 rounded-[10px] bg-[var(--surface-muted)] p-0.5" role="tablist">
+          {(["ledger", "statements", "profile"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={phoneTab === tab}
+              onClick={() => setPhoneTab(tab)}
+              className={cn(
+                "tap-compact relative h-9 rounded-lg text-[14px] after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']",
+                phoneTab === tab
+                  ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-sm"
+                  : "font-medium text-[var(--ink-soft)]",
+              )}
+            >
+              {labels.phone.tabs[tab]}
+            </button>
+          ))}
+        </div>
+
+        {phoneTab === "ledger" ? (
+          <div className="space-y-1.5">
+            {recentLedger.length === 0 ? (
+              <p className="rounded-[12px] border border-dashed border-[var(--line)] px-4 py-6 text-center text-[14px] text-[var(--ink-soft)]">
+                {labels.phone.emptyLedger}
+              </p>
+            ) : (
+              <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)]">
+                {recentLedger.map((item) => (
+                  <li key={item.id} className="flex min-h-[56px] items-center gap-3 border-t border-[var(--line)] px-3.5 py-2 first:border-t-0">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] text-[var(--ink)]">
+                        {kindLabels[item.kind as keyof typeof kindLabels] ?? item.kind}
+                        {item.plate ? ` · ${item.plate}` : ""}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[13px] text-[var(--ink-soft)]">
+                        {formatDate(item.occurredAt, locale)}
+                        {item.renterName ? ` · ${item.renterName}` : item.note ? ` · ${item.note}` : ""}
+                      </span>
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 text-[15px] font-semibold tabular-nums",
+                        item.amount > 0 ? "text-[var(--ok-fg)]" : "text-[var(--ink)]",
+                      )}
+                    >
+                      {item.amount > 0 ? "+" : item.amount < 0 ? "−" : ""}
+                      {formatCurrency(Math.abs(item.amount), locale)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Link
+              href={`/owners/${owner.id}/ledger`}
+              className="flex min-h-11 items-center justify-end px-1 text-[14px] font-medium text-[var(--brand)]"
+            >
+              {labels.phone.allLedger} ›
+            </Link>
+          </div>
+        ) : null}
+
+        {/* Fixed above the tab bar: the two things done most on this page. */}
+        <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-20 flex gap-2 border-t border-[var(--line)] bg-[var(--surface)]/95 px-3 py-2 backdrop-blur">
+          <Link
+            href={`/owners/${owner.id}/ledger?add=expense`}
+            className="flex h-11 flex-1 items-center justify-center rounded-[10px] border border-[var(--line-strong)] text-[15px] font-semibold text-[var(--ink)]"
+          >
+            {labels.phone.addEntry}
+          </Link>
+          <Link
+            href={`/owners/${owner.id}/ledger?add=payment`}
+            className="flex h-11 flex-1 items-center justify-center rounded-[10px] bg-[var(--ink)] text-[15px] font-semibold text-white"
+          >
+            {labels.phone.recordPayment}
+          </Link>
+        </div>
       </div>
 
       {error ? (
@@ -269,7 +406,7 @@ export function OwnerEditor({
           the settings below exist to produce -- and it was under a
           profile form, a share-link block, commission terms and a
           twenty-row fee table. */}
-      <section className="card space-y-2 p-6">
+      <section className={cn("card space-y-2 p-6 max-sm:p-4", onPhone("statements"))}>
         <h2 className="text-lg font-semibold">{labels.sections.ledger}</h2>
         <p className="text-sm text-[var(--ink-soft)]">{labels.ledgerHint}</p>
         <div className="flex flex-wrap gap-2 pt-2">
@@ -294,7 +431,7 @@ export function OwnerEditor({
         </div>
       </section>
 
-      <section className="card space-y-4 p-6">
+      <section className={cn("card space-y-4 p-6 max-sm:p-4", onPhone("profile"))}>
         <h2 className="text-lg font-semibold">{labels.sections.profile}</h2>
         <div>
           <label className="label">{labels.fields.name}</label>
@@ -350,10 +487,13 @@ export function OwnerEditor({
       {/* Directly after the profile, and before the share link: the
           terms are the thing an owner and the operator argue about,
           and the share link publishes a statement computed from them. */}
-      <OwnerCommissionPanel locale={locale} ownerId={owner.id} rules={commissionRules} />
+      <div className={onPhone("profile")}>
+        <OwnerCommissionPanel locale={locale} ownerId={owner.id} rules={commissionRules} />
+      </div>
 
       {/* Straight after the commission, because the two together are
           the whole agreement: what percentage, and of what. */}
+      <div className={onPhone("profile")}>
       <OwnerFeeSharingPanel
         locale={locale}
         ownerId={owner.id}
@@ -365,10 +505,11 @@ export function OwnerEditor({
         orderCount={feeOrderCount}
         tripCorrections={feeTripCorrections}
       />
+      </div>
 
-      {ledgerDefaults}
+      {ledgerDefaults ? <div className={onPhone("profile")}>{ledgerDefaults}</div> : null}
 
-      <section className="card space-y-3 p-6">
+      <section className={cn("card space-y-3 p-6 max-sm:p-4", onPhone("statements"))}>
         <h2 className="text-lg font-semibold">{labels.sections.share}</h2>
         <p className="text-sm text-[var(--ink-soft)]">{labels.shareHint}</p>
         {shareToken ? (
@@ -392,7 +533,7 @@ export function OwnerEditor({
         )}
       </section>
 
-      <section className="card space-y-3 p-6">
+      <section className={cn("card space-y-3 p-6 max-sm:p-4", onPhone("profile"))}>
         <h2 className="text-lg font-semibold">{labels.sections.vehicles}</h2>
         <p className="text-sm text-[var(--ink-soft)]">{labels.vehiclesHint}</p>
         {allVehicles.length === 0 ? (
@@ -414,7 +555,7 @@ export function OwnerEditor({
       </section>
 
 
-      <section className="card border-red-200 p-6">
+      <section className={cn("card border-red-200 p-6 max-sm:p-4", onPhone("profile"))}>
         <h2 className="mb-2 text-lg font-semibold text-red-700">{labels.sections.danger}</h2>
         <button className="text-sm text-red-600 hover:underline" onClick={deleteOwner}>
           {labels.deleteOwner}

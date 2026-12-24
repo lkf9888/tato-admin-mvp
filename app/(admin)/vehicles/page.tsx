@@ -2,6 +2,8 @@ import { deleteVehicleAction, saveVehicleAction } from "@/app/actions";
 import { SearchableSelect } from "@/components/searchable-select";
 import { StatusBadge } from "@/components/status-badge";
 import { VehicleEditDialog } from "@/components/vehicle-edit-dialog";
+import { MobileIconButton, MobilePageHeader } from "@/components/mobile-chrome";
+import { ChevronRight, Plus } from "lucide-react";
 import { requireAccessContext } from "@/lib/auth";
 import { getVehicleStatusOptions } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
@@ -41,6 +43,7 @@ export default async function VehiclesPage({
     plate?: string;
     field?: string;
     reason?: string;
+    new?: string;
   }>;
 }) {
   const { workspace, vehicleIds } = await requireAccessContext();
@@ -133,9 +136,49 @@ export default async function VehiclesPage({
         plateMatchesLoosely(vehicle.plateNumber, normalizedVehicleQuery),
       )
     : vehicles;
+  // What the edit dialog needs, shared by the phone rows and the table.
+  const ownerOptions = owners.map((owner) => ({ id: owner.id, label: owner.name }));
+  const dialogVehicle = (vehicle: (typeof vehicles)[number]) => ({
+    id: vehicle.id,
+    ownerId: vehicle.ownerId,
+    plateNumber: vehicle.plateNumber,
+    nickname: vehicle.nickname,
+    brand: vehicle.brand,
+    model: vehicle.model,
+    year: vehicle.year,
+    vin: vehicle.vin,
+    status: vehicle.status,
+    isArchived: vehicle.isArchived,
+    turoListingName: vehicle.turoListingName,
+    turoAccount: vehicle.turoAccount,
+    turoVehicleCode: vehicle.turoVehicleCode,
+    purchasePrice: vehicle.purchasePrice,
+    ownerCommissionRate: vehicle.ownerCommissionRate,
+    cleaningFee: vehicle.cleaningFee,
+    turoPlanPercent: vehicle.turoPlanPercent,
+    pickupPassword: vehicle.pickupPassword,
+    bookingTaxName: vehicle.bookingTaxName,
+    bookingTaxRate: vehicle.bookingTaxRate,
+    notes: vehicle.notes,
+  });
+  const statusText = (vehicle: (typeof vehicles)[number]) =>
+    vehicle.isArchived
+      ? vehicleMessages.archivedBadge
+      : (vehicleStatusOptions.find((option) => option.value === vehicle.status)?.label ?? vehicle.status);
 
   return (
     <div className="space-y-2.5">
+      {/* Phone: adding a car is the top bar's ＋ (mobile design, batch 2);
+          it opens the create form below. */}
+      {vehicleIds ? null : (
+        <MobilePageHeader
+          actions={
+            <MobileIconButton label={vehicleMessages.addVehicle} href="/vehicles?new=1#new-vehicle">
+              <Plus className="h-5 w-5" aria-hidden />
+            </MobileIconButton>
+          }
+        />
+      )}
       {/* One banner, three reasons. A duplicate plate used to crash the
           request outright, so the operator saw an error digest and no
           hint that the cause was a car already on file -- and when the
@@ -158,9 +201,13 @@ export default async function VehiclesPage({
        * cards. Same `<details>` pattern as the orders page. A member
        * limited to some cars cannot add one, so they do not see it. */}
       {vehicleIds ? null : (
-      <details className="group overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+      <details
+        id="new-vehicle"
+        open={params.new === "1" ? true : undefined}
+        className={`group overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--surface)] ${params.new === "1" ? "" : "max-sm:hidden"}`}
+      >
         <summary className="tap-press flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-3 sm:px-4 sm:py-3.5">
-          <p className="text-[9px] uppercase tracking-[0.22em] text-[var(--ink-soft)] sm:text-[10px] sm:tracking-[0.24em]">
+          <p className="text-[9px] uppercase tracking-[0.22em] text-[var(--ink-soft)] max-sm:text-[13px] max-sm:normal-case max-sm:tracking-normal max-sm:font-semibold max-sm:text-[var(--ink)] sm:text-[10px] sm:tracking-[0.24em]">
             {vehicleMessages.createKicker}
           </p>
           <span
@@ -170,7 +217,7 @@ export default async function VehiclesPage({
             <span className="text-lg leading-none">+</span>
           </span>
         </summary>
-        <form action={saveVehicleAction} className="grid gap-3 border-t border-[var(--line)] px-3 py-3 text-[12px] sm:px-4 sm:py-3.5">
+        <form action={saveVehicleAction} className="grid gap-3 border-t border-[var(--line)] px-3 py-3 text-[12px] max-sm:text-[15px] sm:px-4 sm:py-3.5">
           <VehicleFormSection title={vehicleSectionLabels.identity} gridClassName="md:grid-cols-2 xl:grid-cols-4">
             <input
               name="plateNumber"
@@ -303,31 +350,31 @@ export default async function VehiclesPage({
       </details>
       )}
 
-      <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 sm:p-3.5">
-        <form action="/vehicles" className="flex flex-col gap-2 sm:flex-row">
+      <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 sm:p-3.5">
+        <form action="/vehicles" className="flex flex-col gap-2 max-sm:flex-row sm:flex-row">
           <input
             type="search"
             {...SEARCH_FIELD_PROPS}
             name="q"
             defaultValue={vehicleQuery}
             placeholder={vehicleMessages.searchPlaceholder}
-            className="min-h-9 flex-1 rounded-md border border-[var(--line)] bg-[var(--surface-muted)] px-3 py-2 text-[12px] outline-none transition focus:border-[var(--line-strong)] focus:ring-2 focus:ring-[var(--line)]"
+            className="min-h-9 flex-1 rounded-md border border-[var(--line)] bg-[var(--surface-muted)] px-3 py-2 text-[12px] outline-none max-sm:h-11 max-sm:rounded-[10px] max-sm:text-[15px] transition focus:border-[var(--line-strong)] focus:ring-2 focus:ring-[var(--line)]"
           />
           <div className="flex gap-2">
-            <button className="rounded-md bg-[var(--ink)] px-3 py-2 text-[12px] font-medium text-white">
+            <button className="rounded-md bg-[var(--ink)] px-3 py-2 text-[12px] font-medium text-white max-sm:hidden">
               {vehicleMessages.searchButton}
             </button>
             {vehicleQuery ? (
               <a
                 href="/vehicles"
-                className="rounded-md border border-[var(--line)] bg-white px-3 py-2 text-[12px] font-medium text-[var(--ink-mid)]"
+                className="rounded-md border border-[var(--line)] bg-white px-3 py-2 text-[12px] font-medium text-[var(--ink-mid)] max-sm:flex max-sm:h-11 max-sm:items-center max-sm:rounded-[10px] max-sm:text-[14px]"
               >
                 {vehicleMessages.clearSearch}
               </a>
             ) : null}
           </div>
         </form>
-        <p className="mt-1.5 text-[10.5px] text-[var(--ink-soft)]">
+        <p className="mt-1.5 text-[10.5px] text-[var(--ink-soft)] max-sm:px-1 max-sm:text-[13px]">
           {vehicleMessages.searchResults(filteredVehicles.length, vehicles.length)}
         </p>
       </section>
@@ -342,7 +389,48 @@ export default async function VehiclesPage({
           {vehicleMessages.noSearchResults}
         </div>
       ) : (
-        <section className="overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+        <>
+        {/* Phone: the whole row opens the car (mobile design, batch 2):
+            plate, then model · owner, and only its status on the right.
+            Deleting lives in the dialog's status field, as before. */}
+        <ul className="overflow-hidden rounded-[12px] border border-[var(--line)] bg-[var(--surface)] sm:hidden">
+          {filteredVehicles.map((vehicle) => (
+            <li key={vehicle.id} className="border-t border-[var(--line)] first:border-t-0">
+              <VehicleEditDialog
+                locale={locale}
+                owners={ownerOptions}
+                vehicle={dialogVehicle(vehicle)}
+                triggerClassName="tap-press flex min-h-[56px] w-full items-center gap-3 px-3.5 py-2 text-left active:bg-[var(--surface-muted)]"
+                trigger={
+                  <>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate text-[15px] font-semibold ${vehicle.isArchived ? "text-[var(--ink-soft)]" : "text-[var(--ink)]"}`}>
+                        {vehicle.plateNumber || vehicle.nickname}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[13px] text-[var(--ink-soft)]">
+                        {vehicle.brand} {vehicle.model} {vehicle.year}
+                        {vehicle.owner?.name ? ` · ${vehicle.owner.name}` : ""}
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 text-[13px] ${
+                        vehicle.isArchived
+                          ? "text-[var(--ink-soft)]"
+                          : vehicle.status === "available"
+                            ? "text-[var(--ink-soft)]"
+                            : "font-semibold text-[var(--ink)]"
+                      }`}
+                    >
+                      {statusText(vehicle)}
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-[var(--ink-soft)]/70" aria-hidden />
+                  </>
+                }
+              />
+            </li>
+          ))}
+        </ul>
+        <section className="overflow-x-auto rounded-lg border border-[var(--line)] bg-[var(--surface)] max-sm:hidden">
           <table className="w-full min-w-[20rem] border-collapse text-left text-[12px]">
             <thead className="sticky top-0 z-10 bg-[var(--surface-muted)] text-[10.5px] uppercase tracking-[0.08em] text-[var(--ink-soft)]">
               <tr>
@@ -408,30 +496,8 @@ export default async function VehiclesPage({
                     <div className="flex items-center justify-end gap-1.5">
                       <VehicleEditDialog
                         locale={locale}
-                        owners={owners.map((owner) => ({ id: owner.id, label: owner.name }))}
-                        vehicle={{
-                          id: vehicle.id,
-                          ownerId: vehicle.ownerId,
-                          plateNumber: vehicle.plateNumber,
-                          nickname: vehicle.nickname,
-                          brand: vehicle.brand,
-                          model: vehicle.model,
-                          year: vehicle.year,
-                          vin: vehicle.vin,
-                          status: vehicle.status,
-                          isArchived: vehicle.isArchived,
-                          turoListingName: vehicle.turoListingName,
-                          turoAccount: vehicle.turoAccount,
-                          turoVehicleCode: vehicle.turoVehicleCode,
-                          purchasePrice: vehicle.purchasePrice,
-                          ownerCommissionRate: vehicle.ownerCommissionRate,
-                          cleaningFee: vehicle.cleaningFee,
-                          turoPlanPercent: vehicle.turoPlanPercent,
-                          pickupPassword: vehicle.pickupPassword,
-                          bookingTaxName: vehicle.bookingTaxName,
-                          bookingTaxRate: vehicle.bookingTaxRate,
-                          notes: vehicle.notes,
-                        }}
+                        owners={ownerOptions}
+                        vehicle={dialogVehicle(vehicle)}
                         trigger={
                           <>
                             <span className="sm:hidden">{vehicleMessages.listEdit}</span>
@@ -457,6 +523,7 @@ export default async function VehiclesPage({
             </tbody>
           </table>
         </section>
+        </>
       )}
     </div>
   );

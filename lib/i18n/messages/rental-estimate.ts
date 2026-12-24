@@ -41,6 +41,10 @@ export const rentalEstimateMessages = {
       colRoi: "Return",
       colPrice: "Price",
       unassignedOwner: "Unassigned",
+      phoneSixMonths: "last 6 mo",
+      phoneSearch: "Search car or owner",
+      phoneSortLabel: "Sort",
+      phoneMonthly: "By month",
       pricePlaceholder: "Add price",
       priceSave: "Save",
       priceSaving: "Saving…",
@@ -49,6 +53,7 @@ export const rentalEstimateMessages = {
         "Net of Turo's cut. Per-km uses only trips that carried an odometer reading; annual return is the last twelve months over purchase price.",
     },
     rentalEstimate: {
+      changeCar: "Change",
       cityLabel: "City",
       cityNames: {
         vancouver: "Vancouver",
@@ -214,6 +219,10 @@ export const rentalEstimateMessages = {
       colRoi: "年化回报",
       colPrice: "购车价",
       unassignedOwner: "未分配",
+      phoneSixMonths: "近 6 个月",
+      phoneSearch: "搜索车辆或车主",
+      phoneSortLabel: "排序",
+      phoneMonthly: "逐月收益",
       pricePlaceholder: "填写价格",
       priceSave: "保存",
       priceSaving: "保存中…",
@@ -222,6 +231,7 @@ export const rentalEstimateMessages = {
         "金额为扣除 Turo 分成后的净收益。每公里收益只计有里程表读数的订单；年化回报 = 近 12 个月净收益 ÷ 购车价。",
     },
     rentalEstimate: {
+      changeCar: "更改",
       cityLabel: "城市",
       cityNames: {
         vancouver: "温哥华",

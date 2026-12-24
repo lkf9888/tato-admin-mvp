@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.103.0 - 2026-12-24
+
+### Phones, batch 2: the fleet and the money
+
+Batch 2 of the phone redesign. Kevin, 12-24: 「批准第 2 批」. Phone widths only; desktop layouts are unchanged.
+
+**Vehicles, owners, staff pay** (operations):
+- **Vehicles**: the whole row opens the car (plate, then model · owner, its status on the right); adding a car is the top bar's ＋. The edit dialog's text is at least 13px on a phone, with 44px save and close pinned to its foot.
+- **Owners**: one line each (name, cars, balance) in place of the stacked plate tags; a new owner is the ＋.
+- **Owner page**: the balance on top, then 流水 (latest eight lines, with the full ledger a tap away), 月对账单 (statements and the share link) and 资料 (profile, commission, fee sharing, cars). 记一笔 / 记录付款 are fixed at the bottom and open the ledger's form straight away (`?add=expense|payment`).
+- **Staff pay**: one row per person; on a person's page the three views are a full-width segment row, and 保存 no longer wraps.
+- New owner: the top bar carries the title; buttons are 44px.
+- Phone text floor: 9, 10 and 10.5px text now render at 12px (it was 11 and 11.5), as does the small-caps label.
+
+**Investment and valuation** (valuation):
+- Fleet ROI and monthly margin: one car per row instead of a table wider than the screen.
+- Buy ranking: the filters fold away so the ranking is the first screen; one car per row.
+- Rental estimate: once a car is picked the pickers fold into one line, so the result comes first.
+- The four ROI pages switch with a segment row.
+
 ## v1.102.0 - 2026-12-24
 
 ### Phones, batch 1: today, calendar, orders and messages

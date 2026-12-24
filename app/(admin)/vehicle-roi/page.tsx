@@ -151,7 +151,17 @@ export default async function VehicleRoiFleetPage() {
 
   return (
     <div className="space-y-3">
-      <dl className="grid grid-cols-3 divide-x divide-[var(--line)] rounded-lg border border-[var(--line)] bg-[var(--surface)]">
+      {/* Phone: the two numbers the design keeps — this month and how many
+          cars have a price — as cards; per km stays in each car's detail. */}
+      <dl className="grid grid-cols-2 gap-2.5 lg:hidden">
+        {[stats[0], stats[2]].map((stat) => (
+          <div key={stat.label} className="min-w-0 rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-3">
+            <dt className="truncate text-[13px] text-[var(--ink-soft)]">{stat.label}</dt>
+            <dd className="mt-1 truncate text-[20px] font-semibold tabular-nums text-[var(--ink)]">{stat.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <dl className="grid grid-cols-3 max-lg:hidden divide-x divide-[var(--line)] rounded-lg border border-[var(--line)] bg-[var(--surface)]">
         {stats.map((stat) => (
           <div key={stat.label} className="min-w-0 px-3 py-2">
             <dt className="truncate text-[10px] uppercase tracking-[0.14em] text-[var(--ink-soft)]">

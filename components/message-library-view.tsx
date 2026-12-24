@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Copy, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 
+import { MobilePageHeader } from "@/components/mobile-chrome";
 import { InlineSpinner } from "@/components/turo-task-progress";
 import { getMessages, type Locale } from "@/lib/i18n";
 import {
@@ -215,11 +216,14 @@ export function MessageLibraryView({
 
   return (
     <div className="space-y-3">
+      {/* Phone: the name goes in the top bar and the explanation shrinks to
+          two lines, so the list starts near the top. */}
+      <MobilePageHeader title={t.title} />
       <section className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 max-w-2xl">
-            <h2 className="text-[16px] font-bold text-[var(--ink)]">{t.title}</h2>
-            <p className="mt-1 text-[12.5px] leading-5 text-[var(--ink-soft)]">{t.intro}</p>
+            <h2 className="hidden text-[16px] font-bold text-[var(--ink)] lg:block">{t.title}</h2>
+            <p className="line-clamp-2 text-[13px] leading-5 text-[var(--ink-soft)] lg:mt-1 lg:line-clamp-none lg:text-[12.5px]">{t.intro}</p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {canSuggest ? (
@@ -227,7 +231,7 @@ export function MessageLibraryView({
                 type="button"
                 onClick={() => void suggest()}
                 disabled={suggesting}
-                className="tap-press inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--line-strong)] px-3.5 text-[13px] font-semibold text-[var(--ink)] disabled:opacity-60"
+                className="tap-press inline-flex h-11 items-center gap-1.5 rounded-full border border-[var(--line-strong)] px-3.5 text-[14px] font-semibold text-[var(--ink)] disabled:opacity-60 lg:h-9 lg:text-[13px]"
               >
                 {suggesting ? <InlineSpinner /> : <Sparkles className="h-4 w-4" aria-hidden />}
                 {suggesting ? t.suggesting : t.suggest}
@@ -236,7 +240,7 @@ export function MessageLibraryView({
             <button
               type="button"
               onClick={() => setDraft({ ...EMPTY_DRAFT })}
-              className="tap-press inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--ink)] px-4 text-[13px] font-bold text-[var(--surface)]"
+              className="tap-press inline-flex h-11 items-center gap-1.5 rounded-full bg-[var(--ink)] px-4 text-[14px] font-bold text-[var(--surface)] lg:h-9 lg:text-[13px]"
             >
               <Plus className="h-4 w-4" aria-hidden />
               {t.newEntry}

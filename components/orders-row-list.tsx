@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -204,7 +205,7 @@ export function OrdersRowList({
     <>
       <section className="overflow-hidden rounded-lg border border-[color:var(--line)] bg-[rgba(255,255,255,0.9)] shadow-[0_20px_50px_-40px_rgba(17,19,24,0.4)] max-sm:-mx-2.5 max-sm:rounded-none max-sm:border-x-0 max-sm:shadow-none">
         <div className={cn("flex items-center border-b border-[color:var(--line)] bg-[var(--surface-muted)]/60", !showBoxes && "max-sm:hidden")}>
-        <label className="flex flex-1 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[11.5px] text-[color:var(--ink-soft)] sm:px-3">
+        <label className="flex flex-1 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[11.5px] text-[color:var(--ink-soft)] max-sm:min-h-11 max-sm:text-[13px] sm:px-3">
           <input
             type="checkbox"
             className="h-4 w-4"
@@ -225,7 +226,7 @@ export function OrdersRowList({
               setSelectMode(false);
               setSelectedIds(new Set());
             }}
-            className="tap-compact mr-2 h-8 rounded-md px-3 text-[12px] font-semibold text-[var(--brand)] sm:hidden"
+            className="tap-compact mr-2 h-9 rounded-md px-3 text-[14px] font-semibold text-[var(--brand)] sm:hidden"
           >
             {mobile.doneSelecting}
           </button>
@@ -249,7 +250,7 @@ export function OrdersRowList({
               type="button"
               onClick={() => setSelectedOrder(order)}
               className={cn(
-                "min-w-0 flex-1 text-left transition hover:bg-white max-sm:px-3.5 max-sm:py-2.5 sm:grid sm:gap-2 sm:py-3 sm:pr-4 lg:grid-cols-[minmax(13rem,1.4fr)_minmax(11rem,1fr)_minmax(15rem,1.25fr)_minmax(8rem,0.72fr)] lg:items-center",
+                "min-w-0 flex-1 text-left transition hover:bg-white max-sm:px-3 max-sm:py-2 sm:grid sm:gap-2 sm:py-3 sm:pr-4 lg:grid-cols-[minmax(13rem,1.4fr)_minmax(11rem,1fr)_minmax(15rem,1.25fr)_minmax(8rem,0.72fr)] lg:items-center",
                 showBoxes && "max-sm:pl-0",
               )}
               aria-label={`${t.open}: ${order.vehicleName} ${order.renterName}`}
@@ -372,9 +373,10 @@ const sameLocalDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
 /**
- * One order on a phone, in three lines: the car and what the trip
- * earned; the renter, where the trip stands and where it came from; the
- * dates and how many days. Owner and phone are a tap away, in the order.
+ * One order on a phone, as two lines (mobile design 2026-12, batch 1):
+ * who and which car; the dates and how many days. On the right only what
+ * needs a look -- a conflict, a handover today, a cancellation, an
+ * offline order -- and the amount. Owner and phone are a tap away.
  */
 function MobileOrderRow({
   order,
@@ -389,51 +391,42 @@ function MobileOrderRow({
   const pickup = new Date(order.pickupDatetime);
   const ret = new Date(order.returnDatetime);
   const days = Math.max(1, Math.ceil((ret.getTime() - pickup.getTime()) / 86_400_000));
-  const status =
-    order.status !== "cancelled" && sameLocalDay(pickup, now)
-      ? { label: labels.pickupToday, tone: "bg-[var(--brand-soft)] text-[var(--brand)]" }
-      : order.status !== "cancelled" && sameLocalDay(ret, now)
-        ? { label: labels.returnToday, tone: "bg-amber-100 text-amber-800" }
-        : {
-            label: getStatusLabel(order.status, locale),
-            tone:
-              order.status === "ongoing"
-                ? "bg-emerald-100 text-emerald-800"
-                : order.status === "cancelled"
-                  ? "bg-rose-100 text-rose-700"
-                  : "bg-[var(--surface-muted)] text-[var(--ink-mid)]",
-          };
-  const source =
-    order.source === "turo"
-      ? "bg-[var(--ink)] text-[var(--surface)]"
-      : order.source === "offline"
-        ? "bg-[var(--brand-soft)] text-[var(--brand)]"
-        : "bg-[var(--surface-muted)] text-[var(--ink-mid)]";
+  const live = order.status !== "cancelled";
+  // Status as words only: red needs handling, amber is today, grey is
+  // for the record.
+  const tag = order.hasConflict
+    ? { label: getStatusLabel("conflict", locale), tone: "bg-[var(--bad-bg)] text-[var(--bad-fg)]" }
+    : live && sameLocalDay(pickup, now)
+      ? { label: labels.pickupToday, tone: "bg-[var(--warn-bg)] text-[var(--warn-fg)]" }
+      : live && sameLocalDay(ret, now)
+        ? { label: labels.returnToday, tone: "bg-[var(--warn-bg)] text-[var(--warn-fg)]" }
+        : !live
+          ? { label: getStatusLabel("cancelled", locale), tone: "bg-[var(--surface-muted)] text-[var(--ink-soft)]" }
+          : null;
+  const when = (date: Date, iso: string) =>
+    sameLocalDay(date, now) ? `${labels.today} ${shortDate(iso).slice(6)}` : shortDate(iso);
   return (
-    <div className="min-w-0 sm:hidden">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="truncate text-[13.5px] font-semibold text-[var(--ink)]">
-          {order.vehiclePlateNumber ? `${order.vehiclePlateNumber} · ${order.vehicleName}` : order.vehicleName}
-        </span>
-        <span className="shrink-0 text-[13.5px] font-semibold tabular-nums text-[var(--ink)]">
+    <div className="flex min-h-[44px] min-w-0 items-center gap-2 sm:hidden">
+      <div className="min-w-0 flex-1">
+        <p className={cn("truncate text-[15px] font-semibold leading-snug", live ? "text-[var(--ink)]" : "text-[var(--ink-soft)]")}>
+          {order.renterName}
+          <span className="font-normal text-[var(--ink-soft)]">
+            {" · "}
+            {order.vehiclePlateNumber || order.vehicleName}
+          </span>
+        </p>
+        <p className="mt-0.5 truncate text-[13px] leading-snug tabular-nums text-[var(--ink-soft)]">
+          {when(pickup, order.pickupDatetime)} → {when(ret, order.returnDatetime)} · {labels.days(days)}
+          {order.source === "offline" ? ` · ${getStatusLabel("offline", locale)}` : ""}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <span className={cn("text-[15px] font-semibold tabular-nums", order.totalPrice != null ? "text-[var(--ink)]" : "text-[var(--ink-soft)]")}>
           {order.totalPrice != null ? formatCurrency(order.totalPrice, locale) : "—"}
         </span>
+        {tag ? <span className={cn("rounded-md px-1.5 py-px text-[12px] font-semibold", tag.tone)}>{tag.label}</span> : null}
       </div>
-      <div className="mt-[3px] flex min-w-0 items-center gap-1.5">
-        <span className="truncate text-[13px] text-[var(--ink-mid)]">{order.renterName}</span>
-        <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold", status.tone)}>{status.label}</span>
-        <span className={cn("shrink-0 rounded px-1.5 py-px text-[10.5px] font-semibold", source)}>
-          {getStatusLabel(order.source, locale)}
-        </span>
-        {order.hasConflict ? (
-          <span className="shrink-0 rounded bg-rose-100 px-1.5 py-px text-[10.5px] font-semibold text-rose-700">
-            {getStatusLabel("conflict", locale)}
-          </span>
-        ) : null}
-      </div>
-      <p className="mt-[3px] truncate text-[12px] tabular-nums text-[var(--ink-soft)]">
-        {shortDate(order.pickupDatetime)} → {shortDate(order.returnDatetime)} · {labels.days(days)}
-      </p>
+      <ChevronRight className="size-4 shrink-0 text-[var(--ink-soft)]/70" aria-hidden />
     </div>
   );
 }

@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.102.0 - 2026-12-24
+
+### Phones, batch 1: today, calendar, orders and messages
+
+Batch 1 of the phone redesign (the canvas approved 12-23). Kevin, 12-24: 「批准第 1 批」. Phone widths only, apart from the two order-page items marked below; desktop layouts are unchanged. The Android app is a web shell, so it gets this with no new APK.
+
+**Today, calendar, orders** (operations):
+- **Today** (`/dashboard`): the top bar says 今天. Four big numbers (pickups, returns, in use, conflicts), then 要处理: conflicts grouped by car, the assistant's alerts and the open Turo to-dos, five at most with 全部 for the rest. Then the day's handovers and this month's net. Onboarding lists only the steps still to do; the quick CSV import moves off the phone screen (CSV import stays in 更多).
+- **Orders list**: two lines a row (renter · plate, then dates · days), the amount on the right, and a word only when it needs a look (conflict red, pickup/return today amber, cancelled grey). Filter chips are 36px.
+- **Order panel**: no tabs on a phone. The order is one page, with 收款与费用明细, 车主分成 and 合同与照片 as rows at its foot and a back row inside each; the bottom bar is 发消息 (the Turo chat for a Turo trip, a text otherwise) and 更多.
+- **Order page** (`/orders/[id]`): 发消息 / 打电话 fixed above the tab bar. On every width, status and source show in words instead of `booked` / `turo`, and 在 Turo 上查看 is an outlined button instead of a filled orange one.
+- **Calendar**: bars are 36px with the guest's name, in three colours only (Turo navy, offline or direct green, conflict red); plate, weekday and 空闲 are at least 12px. Desktop keeps its colours.
+- **New offline order**: car, pickup, return, renter and phone first; price, deposit, places and notes fold under one row and can be filled in later.
+- Shared: the calendar's ＋ and the orders filter button are ink, not orange; admin small-caps labels are 12px on a phone; a string page title in the phone's top bar gets the bar's own type; the segment switch (日历 | 订单, 客人 | 动态 | 待办) is 36px to the eye and 44px to the thumb.
+
+**Messages, updates, to-dos** (sync):
+- Guest messages: the top bar says 消息, 模板 is a text button, 44px search, 36px filter chips with 44px tap areas; on a phone it opens on 待回复 when anyone is waiting.
+- Turo updates: pill filters, day groups as list cards with 52px rows, 44px back and load-more.
+- Turo to-dos: groups named above white cards (overdue in red), 查看订单 and 打开 Turo as two 44px buttons instead of small links.
+- AI message templates: the duplicate tabs are hidden on a phone, the explanation shortened, and the buttons are 44px.
+
 ## v1.101.0 - 2026-12-24
 
 ### Sign in from Car Manager (single sign-on), next to the normal login

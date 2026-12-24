@@ -254,7 +254,7 @@ export function MobileFab({
         aria-label={label}
         title={label}
         onClick={() => (actions ? setOpen(true) : onClick?.())}
-        className="tap-compact fixed right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--brand)] text-white shadow-[0_6px_16px_rgba(89,60,251,0.35)] transition active:scale-95 lg:hidden"
+        className="tap-compact fixed right-4 z-30 flex h-[52px] w-[52px] items-center justify-center rounded-full bg-[var(--ink)] text-white shadow-[0_6px_16px_rgba(17,19,24,0.28)] transition active:scale-95 lg:hidden"
         style={{ bottom: "calc(env(safe-area-inset-bottom) + 52px + 16px)" }}
       >
         <Plus className="h-6 w-6" strokeWidth={2.2} aria-hidden />

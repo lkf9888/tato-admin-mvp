@@ -2,6 +2,8 @@ export const orderDetailMessages = {
   en: {
     orderDetail: {
       back: "Orders",
+      sendMessage: "Message guest",
+      callGuest: "Call",
       tripOf: (name: string) => `${name}'s trip`,
       vehicleDetails: "Vehicle details",
       pickup: "Pickup",
@@ -59,6 +61,11 @@ export const orderDetailMessages = {
       tabPaymentRemaining: (amount: string) => `${amount} due`,
       tabOwner: "Owner share",
       tabFiles: "Files",
+      phonePayment: "Payment and fees",
+      phoneOwner: "Owner share",
+      phoneFiles: "Contract and photos",
+      phoneBack: "Order",
+      sendMessage: "Message guest",
       ownerTabHint: "Ticked lines count toward the owner's share.",
       more: "More",
       turoLockedCaption: "From Turo",
@@ -246,6 +253,8 @@ export const orderDetailMessages = {
   zh: {
     orderDetail: {
       back: "订单",
+      sendMessage: "发消息",
+      callGuest: "打电话",
       tripOf: (name: string) => `${name} 的行程`,
       vehicleDetails: "车辆详情",
       pickup: "取车",
@@ -302,6 +311,11 @@ export const orderDetailMessages = {
       tabPaymentRemaining: (amount: string) => `待收 ${amount}`,
       tabOwner: "车主分成",
       tabFiles: "文件",
+      phonePayment: "收款与费用明细",
+      phoneOwner: "车主分成",
+      phoneFiles: "合同与照片",
+      phoneBack: "订单",
+      sendMessage: "发消息",
       ownerTabHint: "打勾的行计入车主分成。",
       more: "更多",
       turoLockedCaption: "来自 Turo",

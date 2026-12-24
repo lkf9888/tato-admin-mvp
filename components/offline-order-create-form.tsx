@@ -134,11 +134,17 @@ export function OfflineOrderCreateForm({
   }
 
   const fields = result?.fields;
+  // On a phone the car, the dates and who is renting come first; the
+  // rest folds under one row and can be filled in later from the order
+  // (mobile design 2026-12, batch 1). Folded fields stay in the form, so
+  // a prefill from the note reader still submits them. Desktop unchanged.
+  const [showMore, setShowMore] = useState(false);
+  const later = showMore ? "max-sm:order-7" : "max-sm:order-7 max-sm:hidden";
   return (
     <div className="mt-3 space-y-3">
       <div className="rounded-md border border-dashed border-[var(--line)] bg-white/70 p-3">
         <p className="text-[12px] font-semibold text-[color:var(--ink)]">{t.title}</p>
-        <p className="text-[11px] text-[color:var(--ink-soft)]">{t.hint}</p>
+        <p className="text-[11px] text-[color:var(--ink-soft)] max-sm:text-[13px]">{t.hint}</p>
         <textarea
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -150,7 +156,7 @@ export function OfflineOrderCreateForm({
           <button type="button" className={primaryButtonClass} onClick={() => void read()} disabled={reading || text.trim().length < 5}>
             {reading ? t.reading : t.read}
           </button>
-          {message ? <span className="text-[11px] text-[color:var(--ink-mid)]">{message}</span> : null}
+          {message ? <span className="text-[11px] text-[color:var(--ink-mid)] max-sm:text-[13px]">{message}</span> : null}
         </div>
 
         {fields ? (
@@ -194,34 +200,53 @@ export function OfflineOrderCreateForm({
       </div>
 
       <form key={formKey} action={submit} className="grid gap-2 sm:gap-2.5 md:grid-cols-2 xl:grid-cols-4">
-        <SearchableSelect
-          name="vehicleId"
-          defaultValue={prefill ? prefill.vehicleId : defaultVehicleId}
-          options={vehicleOptions}
-          placeholder={orderMessages.filters.vehicleLabel}
-          searchPlaceholder={orderMessages.filters.vehicleLabel}
-          className={inputClass}
-        />
-        <input name="renterName" defaultValue={prefill?.renterName} placeholder={orderMessages.placeholders.renterName} className={inputClass} />
-        <input name="renterPhone" defaultValue={prefill?.renterPhone} placeholder={orderMessages.placeholders.phone} className={inputClass} />
-        <SearchableSelect
-          name="status"
-          defaultValue="booked"
-          options={statusOptions}
-          placeholder={orderMessages.filters.statusLabel}
-          searchPlaceholder={orderMessages.filters.statusLabel}
-          className={inputClass}
-        />
-        <DateTimeField name="pickupDatetime" defaultValue={prefill?.pickupDatetime || undefined} className="min-w-0 xl:col-span-2" />
-        <DateTimeField name="returnDatetime" defaultValue={prefill?.returnDatetime || undefined} className="min-w-0 xl:col-span-2" />
-        <input name="totalPrice" type="number" step="0.01" defaultValue={prefill?.totalPrice} placeholder={orderMessages.placeholders.totalPrice} className={inputClass} />
-        <input name="depositAmount" type="number" step="0.01" defaultValue={prefill?.depositAmount} placeholder={orderMessages.placeholders.deposit} className={inputClass} />
-        <input name="pickupLocation" defaultValue={prefill?.pickupLocation} placeholder={orderMessages.placeholders.pickupLocation} className={inputClass} />
-        <input name="returnLocation" defaultValue={prefill?.returnLocation} placeholder={orderMessages.placeholders.returnLocation} className={inputClass} />
-        <input name="paymentMethod" defaultValue={prefill?.paymentMethod} placeholder={orderMessages.placeholders.paymentMethod} className={inputClass} />
-        <input name="contractNumber" placeholder={orderMessages.placeholders.contractNumber} className={inputClass} />
-        <input name="notes" defaultValue={prefill?.notes} placeholder={orderMessages.placeholders.notes} className={cn(inputClass, "xl:col-span-4")} />
-        <div className="flex items-center xl:col-span-4">
+        <div className="min-w-0 max-sm:order-1">
+          <SearchableSelect
+            name="vehicleId"
+            defaultValue={prefill ? prefill.vehicleId : defaultVehicleId}
+            options={vehicleOptions}
+            placeholder={orderMessages.filters.vehicleLabel}
+            searchPlaceholder={orderMessages.filters.vehicleLabel}
+            className={inputClass}
+          />
+        </div>
+        <input name="renterName" defaultValue={prefill?.renterName} placeholder={orderMessages.placeholders.renterName} className={cn(inputClass, "max-sm:order-4")} />
+        <input name="renterPhone" defaultValue={prefill?.renterPhone} placeholder={orderMessages.placeholders.phone} className={cn(inputClass, "max-sm:order-5")} />
+        <div className={cn("min-w-0", later)}>
+          <SearchableSelect
+            name="status"
+            defaultValue="booked"
+            options={statusOptions}
+            placeholder={orderMessages.filters.statusLabel}
+            searchPlaceholder={orderMessages.filters.statusLabel}
+            className={inputClass}
+          />
+        </div>
+        <div className="min-w-0 max-sm:order-2 xl:col-span-2">
+          <span className="mb-1 block text-[13px] font-medium text-[var(--ink-soft)] sm:hidden">{t.pickup}</span>
+          <DateTimeField name="pickupDatetime" defaultValue={prefill?.pickupDatetime || undefined} className="min-w-0" dateAriaLabel={t.pickup} />
+        </div>
+        <div className="min-w-0 max-sm:order-3 xl:col-span-2">
+          <span className="mb-1 block text-[13px] font-medium text-[var(--ink-soft)] sm:hidden">{t.return}</span>
+          <DateTimeField name="returnDatetime" defaultValue={prefill?.returnDatetime || undefined} className="min-w-0" dateAriaLabel={t.return} />
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowMore((open) => !open)}
+          aria-expanded={showMore}
+          className="tap-press flex min-h-11 items-center justify-between gap-2 rounded-[10px] border border-dashed border-[var(--line)] px-3 text-left text-[14px] font-medium text-[var(--ink-soft)] max-sm:order-6 sm:hidden"
+        >
+          <span className="truncate">{showMore ? orderMessages.mobile.fewerFields : orderMessages.mobile.moreFields}</span>
+          <span aria-hidden>{showMore ? "−" : "+"}</span>
+        </button>
+        <input name="totalPrice" type="number" step="0.01" defaultValue={prefill?.totalPrice} placeholder={orderMessages.placeholders.totalPrice} className={cn(inputClass, later)} />
+        <input name="depositAmount" type="number" step="0.01" defaultValue={prefill?.depositAmount} placeholder={orderMessages.placeholders.deposit} className={cn(inputClass, later)} />
+        <input name="pickupLocation" defaultValue={prefill?.pickupLocation} placeholder={orderMessages.placeholders.pickupLocation} className={cn(inputClass, later)} />
+        <input name="returnLocation" defaultValue={prefill?.returnLocation} placeholder={orderMessages.placeholders.returnLocation} className={cn(inputClass, later)} />
+        <input name="paymentMethod" defaultValue={prefill?.paymentMethod} placeholder={orderMessages.placeholders.paymentMethod} className={cn(inputClass, later)} />
+        <input name="contractNumber" placeholder={orderMessages.placeholders.contractNumber} className={cn(inputClass, later)} />
+        <input name="notes" defaultValue={prefill?.notes} placeholder={orderMessages.placeholders.notes} className={cn(inputClass, later, "xl:col-span-4")} />
+        <div className="flex items-center max-sm:order-8 xl:col-span-4">
           <CreateButton className={primaryButtonClass} label={orderMessages.createOfflineOrder} />
         </div>
       </form>

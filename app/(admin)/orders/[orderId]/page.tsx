@@ -7,6 +7,7 @@ import { DirectBookingHandoverPanel } from "@/components/direct-booking-handover
 import { DepositSettlementPanel } from "@/components/deposit-settlement-panel";
 import { DirectBookingOrderEmails } from "@/components/direct-booking-order-emails";
 import { requireCurrentAdminContext } from "@/lib/auth";
+import { getStatusLabel } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n-server";
 import { prisma } from "@/lib/prisma";
 import { readDirectBookingPayment } from "@/lib/stripe-refunds";
@@ -109,6 +110,8 @@ export default async function OrderDetailPage({
     (order.depositAmount ?? 0) > 0;
 
   const turoUrl = turoReservationUrl(order);
+  const guestMessageHref =
+    turoReservationUrl(order, "messages") ?? (order.renterPhone?.trim() ? `sms:${order.renterPhone.trim()}` : null);
 
   return (
     <div className="space-y-3">
@@ -117,7 +120,7 @@ export default async function OrderDetailPage({
 
       <header className="flex flex-col gap-2 border-b border-[var(--line)] pb-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="t-eyebrow text-[var(--ink-soft)]">{order.status}</p>
+          <p className="t-eyebrow text-[var(--ink-soft)]">{getStatusLabel(order.status, locale)}</p>
           <h1 className="t-display mt-1 text-[var(--ink)]">{t.tripOf(order.renterName)}</h1>
         </div>
         <Link
@@ -141,7 +144,7 @@ export default async function OrderDetailPage({
           <div className="border-t border-[var(--line)] pt-4">
             <dl className="grid grid-cols-2 gap-x-3 gap-y-4">
               <Fact label={t.duration}>{t.days(days)}</Fact>
-              <Fact label={t.source}>{order.source}</Fact>
+              <Fact label={t.source}>{getStatusLabel(order.source, locale)}</Fact>
               {order.pickupLocation ? (
                 <Fact label={t.location} wide>
                   <span className="font-medium">{order.pickupLocation}</span>
@@ -149,7 +152,7 @@ export default async function OrderDetailPage({
                     href={`https://maps.google.com/?q=${encodeURIComponent(order.pickupLocation)}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-1 flex w-fit items-center text-[12px] font-bold text-[var(--brand)] underline underline-offset-2"
+                    className="mt-1 flex w-fit items-center text-[12px] font-bold text-[var(--brand)] underline underline-offset-2 max-sm:min-h-11 max-sm:text-[14px]"
                   >
                     {t.directions}
                   </a>
@@ -163,7 +166,7 @@ export default async function OrderDetailPage({
             <dd className="mt-1 text-[24px] font-black leading-7 tracking-[-0.5px] text-[var(--ink)]">
               {netEarning == null ? t.noAmount : `CA$${netEarning.toFixed(2)}`}
             </dd>
-            <p className="mt-1 text-[11px] leading-4 text-[var(--ink-soft)]">
+            <p className="mt-1 text-[11px] leading-4 text-[var(--ink-soft)] max-sm:text-[13px] max-sm:leading-5">
               {t.netEarningsNote}
             </p>
           </div>
@@ -240,12 +243,12 @@ export default async function OrderDetailPage({
                   href={turoUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="tap-press mt-2 flex items-center justify-center rounded-md bg-[var(--brand)] px-3 py-2 text-[12px] font-bold text-white transition hover:opacity-90"
+                  className="tap-press mt-2 flex min-h-10 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-[13px] font-bold text-[var(--ink)] transition hover:border-[var(--ink)]"
                 >
                   {t.openOnTuro} ↗
                 </a>
               ) : (
-                <p className="mt-1 text-[11px] leading-4 text-[var(--ink-soft)]">
+                <p className="mt-1 text-[11px] leading-4 text-[var(--ink-soft)] max-sm:text-[13px] max-sm:leading-5">
                   {t.noExternalId}
                 </p>
               )}
@@ -267,7 +270,7 @@ export default async function OrderDetailPage({
               {emails.length > 0 ? ` · ${t.messagesCount(emails.length)}` : ""}
             </p>
             {emails.length === 0 ? (
-              <p className="mt-1.5 text-[11.5px] leading-5 text-[var(--ink-soft)]">
+              <p className="mt-1.5 text-[11.5px] leading-5 text-[var(--ink-soft)] max-sm:text-[13px]">
                 {t.noMessages}
               </p>
             ) : (
@@ -283,7 +286,7 @@ export default async function OrderDetailPage({
                   })();
                   return (
                     <li key={email.id} className="border-t border-[var(--line)] pt-2 first:border-0 first:pt-0">
-                      <p className="text-[10.5px] tabular-nums text-[var(--ink-soft)]">
+                      <p className="text-[10.5px] tabular-nums text-[var(--ink-soft)] max-sm:text-[12px]">
                         {email.receivedAt.toLocaleString(locale === "en" ? "en-CA" : "zh-CN", {
                           month: "2-digit",
                           day: "2-digit",
@@ -314,6 +317,31 @@ export default async function OrderDetailPage({
           sidebar the other direct-booking panels share. */}
       {directPayment.isDirectBooking ? (
         <DirectBookingHandoverPanel locale={locale} orderId={order.id} />
+      ) : null}
+
+      {/* The phone's main actions, above the tab bar under the thumb
+          (mobile design 2026-12, batch 1): talk to the guest, or call. */}
+      {guestMessageHref || order.renterPhone ? (
+        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-20 -mx-3 flex gap-2 border-t border-[var(--line)] bg-[var(--surface)]/95 px-3 py-2 backdrop-blur sm:hidden">
+          {guestMessageHref ? (
+            <a
+              href={guestMessageHref}
+              target={guestMessageHref.startsWith("http") ? "_blank" : undefined}
+              rel={guestMessageHref.startsWith("http") ? "noopener noreferrer" : undefined}
+              className="tap-press flex h-11 flex-1 items-center justify-center rounded-[10px] bg-[var(--ink)] text-[15px] font-semibold text-white"
+            >
+              {t.sendMessage}
+            </a>
+          ) : null}
+          {order.renterPhone ? (
+            <a
+              href={`tel:${order.renterPhone}`}
+              className="tap-press flex h-11 flex-1 items-center justify-center rounded-[10px] border border-[var(--line)] bg-[var(--surface)] text-[15px] font-semibold text-[var(--ink)]"
+            >
+              {t.callGuest}
+            </a>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

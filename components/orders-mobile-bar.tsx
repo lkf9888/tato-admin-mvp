@@ -168,7 +168,7 @@ export function OrdersMobileBar({
           >
             <SlidersHorizontal className="h-[17px] w-[17px]" aria-hidden />
             {advancedCount ? (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--brand)] px-1 text-[10px] font-semibold text-white">
+              <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--badge,var(--brand))] px-1 text-[12px] font-semibold text-white">
                 {advancedCount}
               </span>
             ) : null}
@@ -181,7 +181,7 @@ export function OrdersMobileBar({
               href={chip.href}
               aria-current={chip.active ? "true" : undefined}
               className={cn(
-                "tap-compact flex h-7 shrink-0 items-center gap-1 rounded-full px-3 text-[12px] font-semibold",
+                "tap-compact flex h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-[13px] font-semibold",
                 chip.active ? "bg-[var(--ink)] text-[var(--surface)]" : "bg-[var(--surface-muted)] text-[var(--ink)]",
               )}
             >
@@ -192,7 +192,7 @@ export function OrdersMobileBar({
         </nav>
       </div>
 
-      <div className="flex items-center justify-between bg-[var(--surface-muted)] px-3.5 pb-1 pt-2 text-[11.5px] text-[var(--ink-soft)]">
+      <div className="flex items-center justify-between bg-[var(--surface-muted)] px-3.5 pb-1 pt-2 text-[13px] text-[var(--ink-soft)]">
         <span className="truncate">{summary}</span>
         <Link
           href={hrefFor(filters, { sort: filters.sort === "pickup" ? "recent" : "pickup" })}
@@ -287,7 +287,7 @@ export function OrdersMobileBar({
             </button>
             <button
               type="submit"
-              className="tap-compact h-11 flex-[2] rounded-[10px] bg-[var(--brand)] text-[14px] font-semibold text-white"
+              className="tap-compact h-11 flex-[2] rounded-[10px] bg-[var(--ink)] text-[14px] font-semibold text-white"
             >
               {t.apply}
             </button>

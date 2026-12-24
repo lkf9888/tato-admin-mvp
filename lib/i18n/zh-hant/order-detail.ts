@@ -4,6 +4,8 @@
 export const orderDetailMessages = {
     orderDetail: {
       back: "訂單",
+      sendMessage: "發訊息",
+      callGuest: "打電話",
       tripOf: (name: string) => `${name} 的行程`,
       vehicleDetails: "車輛詳情",
       pickup: "取車",
@@ -60,6 +62,11 @@ export const orderDetailMessages = {
       tabPaymentRemaining: (amount: string) => `待收 ${amount}`,
       tabOwner: "車主分成",
       tabFiles: "檔案",
+      phonePayment: "收款與費用明細",
+      phoneOwner: "車主分成",
+      phoneFiles: "合同與照片",
+      phoneBack: "訂單",
+      sendMessage: "發訊息",
       ownerTabHint: "打勾的行計入車主分成。",
       more: "更多",
       turoLockedCaption: "來自 Turo",

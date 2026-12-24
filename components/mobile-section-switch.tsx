@@ -43,7 +43,9 @@ export function MobileSectionSwitch({ groups }: { groups: MobileSegment[][] }) {
               prefetch
               aria-current={active ? "page" : undefined}
               className={cn(
-                "tap-compact flex h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-[14px]",
+                // 36px to the eye, 44px to the thumb: the ::after reaches 4px
+                // above and below (mobile design 2026-12, taps >= 44px).
+                "tap-compact relative flex h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-[14px] after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']",
                 active
                   ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
                   : "font-medium text-[var(--ink-soft)]",

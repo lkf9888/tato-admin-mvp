@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, Copy, ExternalLink, Lock, MapPin, MoreHorizontal, Pencil, Phone, Plus, ReceiptText, Save, Share2, Trash2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, Copy, ExternalLink, FileText, Lock, MapPin, MessageCircle, MoreHorizontal, Pencil, Phone, Plus, ReceiptText, Save, Share2, Trash2, Users, Wallet, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { BookingExtraChargePanel } from "@/components/booking-extra-charge-panel";
+import { ListGroup, ListRowButton } from "@/components/list-row";
 import { OrderHandoverPanel } from "@/components/order-handover-panel";
 import { OrderPickupInfoCard } from "@/components/order-pickup-info-card";
 import { DirectBookingCancelPanel } from "@/components/direct-booking-cancel-panel";
@@ -746,6 +747,9 @@ export function OrderDetailModal({
   const selectedOwnerId = selectedVehicle?.ownerId ?? currentOrder.ownerId ?? null;
   const turoTripUrl = turoReservationUrl({ source: currentOrder.source, externalOrderId: currentOrder.externalOrderId ?? null });
   const turoReceiptUrl = turoReservationUrl({ source: currentOrder.source, externalOrderId: currentOrder.externalOrderId ?? null }, "receipt");
+  const guestMessageHref =
+    turoReservationUrl({ source: currentOrder.source, externalOrderId: currentOrder.externalOrderId ?? null }, "messages") ??
+    (currentOrder.renterPhone?.trim() ? `sms:${currentOrder.renterPhone.trim()}` : null);
   const ownerShareSyncedAt = currentOrder.ownerLedgerSyncedAt ?? null;
   const ownerName = selectedVehicle?.ownerName ?? currentOrder.ownerName ?? null;
   const phase = tripPhase(currentOrder, new Date(), t, locale);
@@ -1706,14 +1710,14 @@ export function OrderDetailModal({
                 <StatusBadge value={currentOrder.source} locale={locale} />
                 <span
                   className={cn(
-                    "inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-semibold tracking-[0.02em]",
+                    "inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-semibold tracking-[0.02em] max-sm:text-[12px]",
                     PHASE_TONE_CLASSES[phase.tone],
                   )}
                 >
                   {phase.label}
                 </span>
                 {currentOrder.hasConflict ? (
-                  <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-semibold", PHASE_TONE_CLASSES.cancelled)}>
+                  <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-semibold max-sm:text-[12px]", PHASE_TONE_CLASSES.cancelled)}>
                     {t.conflict}
                   </span>
                 ) : null}
@@ -1721,7 +1725,7 @@ export function OrderDetailModal({
                   <span
                     title={ownerShareSyncedAt ? `${t.ownerShareLastSynced} ${formatDateTime(ownerShareSyncedAt, locale)}` : undefined}
                     className={cn(
-                      "inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[10.5px] font-semibold",
+                      "inline-flex max-w-full items-center gap-1 truncate rounded-full px-2 py-0.5 text-[10.5px] font-semibold max-sm:text-[12px]",
                       !readOnly && ownerShareSyncedAt
                         ? "bg-emerald-50 text-emerald-800"
                         : "bg-[var(--surface-muted)] text-[color:var(--ink-mid)]",
@@ -1736,7 +1740,7 @@ export function OrderDetailModal({
                 ) : (
                   <span
                     title={readOnly ? undefined : t.ownerShareNotAssigned}
-                    className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900"
+                    className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-900 max-sm:text-[12px]"
                   >
                     {t.noOwner}
                   </span>
@@ -1804,7 +1808,7 @@ export function OrderDetailModal({
           <div
             role="tablist"
             aria-label={t.title}
-            className="-mx-3 -mb-2 mt-1.5 flex gap-1 overflow-x-auto border-t border-[var(--line)] px-3 sm:-mx-4 sm:-mb-2.5 sm:px-4"
+            className="-mx-3 -mb-2 mt-1.5 flex gap-1 overflow-x-auto border-t border-[var(--line)] px-3 max-sm:hidden sm:-mx-4 sm:-mb-2.5 sm:px-4"
           >
             {tabs.map((tab) => (
               <button
@@ -1832,6 +1836,20 @@ export function OrderDetailModal({
         </div>
 
         <div className="px-3 py-3 sm:px-4" role="tabpanel">
+          {/* On a phone there is no tab bar (mobile design 2026-12, batch 1):
+              the order is one page, and payment, owner share and files
+              open from rows at its foot, with this to come back. */}
+          {activeTab !== "order" ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab("order")}
+              className="tap-press -ml-1 mb-2 flex min-h-11 items-center gap-1 text-[15px] font-semibold text-[var(--ink)] sm:hidden"
+            >
+              <ChevronLeft className="size-5" aria-hidden />
+              {t.phoneBack}
+              <span className="font-normal text-[var(--ink-soft)]"> · {tabs.find((tab) => tab.key === activeTab)?.label}</span>
+            </button>
+          ) : null}
           {visitedTabs.has("order") ? (
             <div hidden={activeTab !== "order"}>
 
@@ -2243,6 +2261,24 @@ export function OrderDetailModal({
               ) : null}
             </div>
 
+            <ListGroup className="mt-3 sm:hidden">
+              <ListRowButton
+                icon={Wallet}
+                title={t.phonePayment}
+                trailing={tabs.find((tab) => tab.key === "payment")?.badge}
+                onClick={() => setActiveTab("payment")}
+              />
+              <ListRowButton
+                icon={Users}
+                title={t.phoneOwner}
+                trailing={ownerName ?? undefined}
+                onClick={() => setActiveTab("owner")}
+              />
+              {readOnly ? null : (
+                <ListRowButton icon={FileText} title={t.phoneFiles} onClick={() => setActiveTab("files")} />
+              )}
+            </ListGroup>
+
             {currentOrder.id ? (
               <OrderTimeline
                 orderId={currentOrder.id}
@@ -2564,8 +2600,21 @@ export function OrderDetailModal({
             "More" instead of a row of buttons at the end of every tab. */}
         {!readOnly ? (
           <div className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t border-[var(--line)] bg-[rgba(255,255,255,0.96)] px-3 py-2 backdrop-blur sm:px-4">
+            {/* The phone's one main action, under the thumb: talk to the
+                guest -- on Turo for a Turo trip, by text otherwise. */}
+            {guestMessageHref ? (
+              <a
+                href={guestMessageHref}
+                target={guestMessageHref.startsWith("http") ? "_blank" : undefined}
+                rel={guestMessageHref.startsWith("http") ? "noopener noreferrer" : undefined}
+                className="tap-press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[var(--ink)] px-4 text-[15px] font-semibold text-white sm:hidden"
+              >
+                <MessageCircle className="size-4" aria-hidden />
+                {t.sendMessage}
+              </a>
+            ) : null}
             <details className="group/more relative">
-              <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-3 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--ink)] [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex h-9 max-sm:h-11 max-sm:text-[15px] cursor-pointer list-none items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-3 text-[12px] font-semibold text-[var(--ink)] transition hover:border-[var(--ink)] [&::-webkit-details-marker]:hidden">
                 <MoreHorizontal className="h-4 w-4" aria-hidden />
                 {t.more}
               </summary>

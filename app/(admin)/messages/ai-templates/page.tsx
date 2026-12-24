@@ -18,7 +18,11 @@ export default async function MessageLibraryPage() {
   return (
     <div className="space-y-3">
       <h1 className="sr-only">{messages.messageLibrary.title}</h1>
-      <GuestMessagesTabs active="library" labels={{ messages: t.tabMessages, library: t.tabLibrary }} />
+      {/* On a phone the segment row and the top bar already say where this
+          is, so the tabs are a wide-screen thing. */}
+      <div className="hidden lg:block">
+        <GuestMessagesTabs active="library" labels={{ messages: t.tabMessages, library: t.tabLibrary }} />
+      </div>
       <MessageLibraryView locale={locale} initialEntries={entries} vehicles={vehicles} canSuggest={isKimiConfigured()} />
     </div>
   );

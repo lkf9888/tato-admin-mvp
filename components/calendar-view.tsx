@@ -136,7 +136,7 @@ const DEFAULT_VEHICLE_COLUMN_WIDTH = 188;
 // the nickname, just with less room around it. 62px holds a plate and,
 // under it, the model -- the badges that used to share the cell are a
 // desktop affordance.
-const COMPACT_VEHICLE_COLUMN_WIDTH = 62;
+const COMPACT_VEHICLE_COLUMN_WIDTH = 70;
 const COMPACT_VIEWPORT_WIDTH = 640;
 // What a phone should be able to see at once without scrolling: this
 // week and the few days after it. Everything else about the compact
@@ -179,9 +179,12 @@ const BAR_HEIGHT = 34;
 // The same rows about a third shorter. Desktop heights on a phone made
 // four vehicles a full screen; at 40px rows with 22px bars that carry
 // the name only, it is sixteen, which is the point of a timeline.
-const COMPACT_LANE_HEIGHT = 26;
-const COMPACT_BAR_HEIGHT = 22;
-const COMPACT_MIN_ROW_HEIGHT = 40;
+// Mobile design 2026-12 (batch 1): a phone's bars went back up to 36px
+// with the guest's name in 12px type -- at 22px they were the part of
+// the calendar nobody could read, which is the calendar.
+const COMPACT_LANE_HEIGHT = 40;
+const COMPACT_BAR_HEIGHT = 36;
+const COMPACT_MIN_ROW_HEIGHT = 48;
 const MIN_ROW_HEIGHT = 44;
 const DAY_IN_MS = CHUNK_DAY_IN_MS;
 const SCRUBBER_DAY_RANGE = 365;
@@ -306,7 +309,7 @@ function getTimelineBarClasses(
     // cell that happens to be clickable; at the floor's height four
     // vehicles fill a phone screen, which defeats the view. It stays a
     // comfortable target because it is wide.
-    compact ? "tap-compact px-1.5 text-[11px] font-semibold" : "px-3.5 text-[13px]",
+    compact ? "tap-compact px-1.5 text-[12px] font-semibold" : "px-3.5 text-[13px]",
     // Conflict and cancellation are the two states that need to stay
     // findable regardless of anything else about the trip, so they
     // still win outright. Below that, green now means "this trip's
@@ -319,7 +322,18 @@ function getTimelineBarClasses(
     // the badge inside the order itself, and blue is now specifically
     // "there is money on this trip that has not reached an owner yet"
     // -- the thing a fleet operator actually needs to spot at a glance.
-    order.hasConflict
+    // A phone has three colours only (mobile design 2026-12, batch 1):
+    // Turo, offline or the operator's own site, and a conflict. The
+    // money state the desktop's green shows is in the card a tap opens.
+    compact
+      ? order.hasConflict
+        ? "border-[#B42318] bg-[#B42318]"
+        : order.status === "cancelled"
+          ? "border-slate-500 bg-[var(--ink-soft)]"
+          : order.source === "turo"
+            ? "border-[#1F2A44] bg-[#1F2A44]"
+            : "border-[#067647] bg-[#067647]"
+      : order.hasConflict
       ? "border-[#c61e22] bg-[#e5484d]"
       : order.status === "cancelled"
         ? "border-slate-500 bg-[var(--ink-soft)]"
@@ -328,8 +342,8 @@ function getTimelineBarClasses(
           : order.source === "turo"
             ? "border-[#1f3aa8] bg-[#3456df]"
             : "border-[#1f5b48] bg-[#2f7f67]",
-    clippedStart ? "rounded-r-md rounded-l-md" : "rounded-l-md",
-    clippedEnd ? "rounded-l-md rounded-r-md" : "rounded-r-md",
+    compact ? "rounded-lg" : clippedStart ? "rounded-r-md rounded-l-md" : "rounded-l-md",
+    compact ? "" : clippedEnd ? "rounded-l-md rounded-r-md" : "rounded-r-md",
   );
 }
 
@@ -1666,7 +1680,7 @@ export function CalendarView({
     : DEFAULT_VEHICLE_COLUMN_WIDTH;
   const laneHeight = compact ? COMPACT_LANE_HEIGHT : LANE_HEIGHT;
   const barHeight = compact ? COMPACT_BAR_HEIGHT : BAR_HEIGHT;
-  const barTopOffset = compact ? 9 : 6;
+  const barTopOffset = compact ? 6 : 6;
   // Prices start hidden on a phone: in a 41px column they crowd the
   // bars out. ⋯ turns them on.
   useEffect(() => {
@@ -3488,7 +3502,7 @@ export function CalendarView({
                           the accent, so it is found without counting. */}
                       <p
                         className={cn(
-                          "truncate text-[11px] font-semibold uppercase tracking-[0.04em] max-lg:text-[10px] max-lg:font-normal max-lg:tracking-normal",
+                          "truncate text-[11px] font-semibold uppercase tracking-[0.04em] max-lg:text-[12px] max-lg:font-normal max-lg:tracking-normal",
                           todayColumn ? "text-[var(--accent)]" : "text-[color:var(--ink-soft)]",
                         )}
                       >
@@ -3620,10 +3634,10 @@ export function CalendarView({
                           aria-label={`${vehicle.plateNumber || vehicle.label} \u2014 ${calendarMessages.monthViewAction}`}
                           className={cn("tap-compact flex min-w-0 flex-col items-start text-left leading-[1.2]", vehicle.archived && "opacity-60")}
                         >
-                          <span className="w-full truncate text-[11px] font-semibold tracking-[0.2px] text-[color:var(--ink)]">
+                          <span className="w-full truncate text-[12px] font-semibold text-[color:var(--ink)]">
                             {highlightText(vehicle.plateNumber || vehicle.label, vehicleFilterQuery)}
                           </span>
-                          <span className="w-full truncate text-[9.5px] text-[color:var(--ink-soft)]">
+                          <span className="w-full truncate text-[12px] text-[color:var(--ink-soft)]">
                             {shortModel(vehicle.secondaryLabel || vehicle.label)}
                           </span>
                         </button>
@@ -3969,7 +3983,7 @@ export function CalendarView({
                           the car is free. */}
                       {bars.length === 0 && !showPrices ? (
                         <div
-                          className="pointer-events-none absolute inset-y-0 flex items-center text-[10px] uppercase tracking-[0.18em] text-[color:var(--ink-soft)]/70"
+                          className="pointer-events-none absolute inset-y-0 flex items-center text-[10px] uppercase tracking-[0.18em] text-[color:var(--ink-soft)]/70 max-lg:text-[12px] max-lg:tracking-normal"
                           style={{ left: scrollLeft + 12 }}
                         >
                           {calendarMessages.emptyRow}
@@ -4075,7 +4089,8 @@ export function CalendarView({
                             {showName ? (
                               <span
                                 className={cn(
-                                  "block w-full truncate text-center",
+                                  "block w-full truncate",
+                                  compact ? "text-left" : "text-center",
                                   showTimes ? (compact ? "pt-[9px]" : "pt-[10px]") : "",
                                 )}
                                 style={{ paddingLeft: labelInset, paddingRight: rightInset }}

@@ -541,6 +541,12 @@ a[class*="rounded-2xl"],
   .t-meta {
     font-size: 12px;
   }
+  /* The admin's small caps labels, 10px on a laptop; 12px is the phone's
+     floor (mobile design 2026-12, batch 1). The public site keeps its own. */
+  .tato-admin .t-eyebrow {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
 }
 
 /* Wide content scrolls inside its own container, never the page.

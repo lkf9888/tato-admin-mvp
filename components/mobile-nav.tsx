@@ -45,9 +45,13 @@ export function MobileNav({
     <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[var(--surface)]/95 pt-safe backdrop-blur lg:hidden">
       <div className="flex h-11 items-center justify-between gap-2 pl-3.5 pr-1.5">
         <div className="flex min-w-0 flex-1 items-center">
-          {header.title ?? (
+          {/* A page may name itself (今天 for the dashboard); a plain
+              string gets the bar's own type, a node is drawn as given. */}
+          {header.title != null && typeof header.title !== "string" ? (
+            header.title
+          ) : (
             <p className="truncate text-[17px] font-semibold leading-tight text-[var(--ink)]">
-              {page?.label ?? brandTitle}
+              {header.title ?? page?.label ?? brandTitle}
             </p>
           )}
         </div>

@@ -27,7 +27,7 @@ export function DashboardDayTabs({
   const [active, setActive] = useState<DashboardDayTab>("today");
   return (
     <div className="group/days space-y-2" data-active={active}>
-      <div role="tablist" className="grid grid-cols-4 gap-1 rounded-lg bg-[var(--surface-muted)] p-1 lg:hidden">
+      <div role="tablist" className="grid grid-cols-4 gap-1 rounded-[10px] bg-[var(--surface-muted)] p-0.5 lg:hidden">
         {tabs.map((tab) => {
           const on = tab.key === active;
           return (
@@ -38,7 +38,7 @@ export function DashboardDayTabs({
               aria-selected={on}
               onClick={() => setActive(tab.key)}
               className={cn(
-                "tap-press tap-compact flex h-8 min-w-0 items-center justify-center gap-1 rounded-md px-1 text-[12.5px]",
+                "tap-press tap-compact flex h-9 min-w-0 items-center justify-center gap-1 rounded-md px-1 text-[14px]",
                 on
                   ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
                   : "font-medium text-[var(--ink-soft)]",

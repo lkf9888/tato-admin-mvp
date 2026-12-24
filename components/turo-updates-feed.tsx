@@ -189,9 +189,11 @@ export function TuroUpdatesFeed({
 
   return (
     <div className="space-y-3">
-      <MobilePageHeader title={getMessages(locale).shell.nav.turoUpdates} />
+      {/* The phone's top bar names the tab; the segment row under it says
+          which of 客人 | 动态 | 待办 this is. */}
+      <MobilePageHeader title={getMessages(locale).shell.bottomNav.messages} />
 
-      <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2.5 sm:px-4">
+      <section className="lg:rounded-lg lg:border lg:border-[var(--line)] lg:bg-[var(--surface)] lg:px-4 lg:py-2.5">
         <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
           {/* Tabs scroll rather than wrap, so the list stays above the
               fold on a phone. */}
@@ -203,10 +205,10 @@ export function TuroUpdatesFeed({
                   key={value}
                   type="button"
                   onClick={() => setTab(value)}
-                  className={`tap-press shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11.5px] font-bold transition ${
+                  className={`tap-press tap-compact hit-area h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition lg:h-auto lg:rounded-md lg:px-2.5 lg:py-1.5 lg:text-[11.5px] lg:font-bold ${
                     tab === value
                       ? "bg-[var(--ink)] text-white"
-                      : "border border-[var(--line)] bg-white text-[var(--ink-mid)] hover:bg-[var(--surface-muted)]"
+                      : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink-mid)] hover:bg-[var(--surface-muted)]"
                   }`}
                 >
                   {t.categories[value]}
@@ -233,7 +235,7 @@ export function TuroUpdatesFeed({
               setQuery(event.target.value);
             }}
             placeholder={t.search}
-            className="h-8 w-full rounded-md border border-[var(--line)] bg-white px-2.5 text-[12px] lg:w-56"
+            className="h-11 w-full rounded-full border border-[var(--line)] bg-[var(--surface)] px-4 text-[15px] lg:h-8 lg:w-56 lg:rounded-md lg:bg-white lg:px-2.5 lg:text-[12px]"
           />
         </div>
       </section>
@@ -242,14 +244,16 @@ export function TuroUpdatesFeed({
         <div className="min-w-0 space-y-3">
           {items.length === 0 && !loading ? (
             <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-4 py-10 text-center">
-              <p className="text-[12.5px] text-[var(--ink-soft)]">{tab === "action" ? t.emptyAction : t.empty}</p>
-              <p className="mt-1 text-[11px] text-[var(--ink-soft)]">{t.guestMessagesNote}</p>
+              <p className="text-[14px] text-[var(--ink-soft)] lg:text-[12.5px]">{tab === "action" ? t.emptyAction : t.empty}</p>
+              <p className="mt-1 text-[12px] text-[var(--ink-soft)] lg:text-[11px]">{t.guestMessagesNote}</p>
             </section>
           ) : null}
 
           {days.map((day) => (
-            <section key={day.key} className="overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--surface)]">
-              <header className="border-b border-[var(--line)] bg-[var(--surface-muted)] px-3 py-1.5">
+            <section key={day.key} className="space-y-1.5 lg:space-y-0">
+              <h3 className="px-1 text-[13px] font-semibold text-[var(--ink-soft)] lg:hidden">{day.label}</h3>
+              <div className="overflow-hidden rounded-[var(--radius-list,12px)] border border-[var(--line)] bg-[var(--surface)] lg:rounded-lg">
+              <header className="hidden border-b border-[var(--line)] bg-[var(--surface-muted)] px-3 py-1.5 lg:block">
                 <span className="t-eyebrow text-[var(--ink-soft)]">{day.label}</span>
               </header>
               <ul className="divide-y divide-[var(--line)]">
@@ -258,7 +262,7 @@ export function TuroUpdatesFeed({
                     <button
                       type="button"
                       onClick={() => setSelectedId(item.id)}
-                      className={`block w-full px-3 py-2 text-left transition hover:bg-[var(--surface-muted)] ${
+                      className={`block min-h-[52px] w-full px-3.5 py-2.5 text-left transition hover:bg-[var(--surface-muted)] lg:min-h-0 lg:px-3 lg:py-2 ${
                         selectedId === item.id ? "bg-[var(--brand-soft)]" : ""
                       }`}
                     >
@@ -268,15 +272,15 @@ export function TuroUpdatesFeed({
                           className={`h-1.5 w-1.5 shrink-0 rounded-full ${item.unread ? "bg-[#d64545]" : "bg-transparent"}`}
                         />
                         <span
-                          className={`min-w-0 flex-1 truncate text-[12.5px] leading-5 text-[var(--ink)] ${
+                          className={`min-w-0 flex-1 truncate text-[15px] leading-snug text-[var(--ink)] lg:text-[12.5px] lg:leading-5 ${
                             item.unread ? "font-bold" : "font-semibold"
                           }`}
                         >
                           {locale === "en" ? item.titleEn : item.title}
                         </span>
-                        <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--ink-soft)]">{timeOf(item.receivedAt)}</span>
+                        <span className="shrink-0 text-[13px] tabular-nums text-[var(--ink-soft)] lg:text-[10.5px]">{timeOf(item.receivedAt)}</span>
                       </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 pl-3 text-[11.5px] text-[var(--ink-soft)]">
+                      <div className="mt-0.5 flex items-center gap-1.5 pl-3 text-[13px] text-[var(--ink-soft)] lg:text-[11.5px]">
                         <span className="min-w-0 truncate">
                           {[item.vehicleLabel, item.plate].filter(Boolean).join(" · ") || item.subject}
                         </span>
@@ -284,7 +288,7 @@ export function TuroUpdatesFeed({
                         {item.account ? <span className="chip chip-neutral shrink-0">{item.account}</span> : null}
                       </div>
                       {(locale === "en" ? item.summaryEn : item.summary) ? (
-                        <p className="mt-0.5 line-clamp-1 pl-3 text-[11.5px] leading-5 text-[var(--ink-mid)]">
+                        <p className="mt-0.5 line-clamp-1 pl-3 text-[13px] leading-5 text-[var(--ink-mid)] lg:text-[11.5px]">
                           {locale === "en" ? item.summaryEn : item.summary}
                         </p>
                       ) : null}
@@ -300,6 +304,7 @@ export function TuroUpdatesFeed({
                   </li>
                 ))}
               </ul>
+              </div>
             </section>
           ))}
 
@@ -309,7 +314,7 @@ export function TuroUpdatesFeed({
               type="button"
               disabled={loading}
               onClick={() => void fetchPage(nextBefore)}
-              className="tap-press w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] py-2.5 text-[12px] font-bold text-[var(--ink-mid)]"
+              className="tap-press min-h-11 w-full rounded-[var(--radius-list,12px)] border border-[var(--line)] bg-[var(--surface)] py-2.5 text-[14px] font-semibold text-[var(--ink-mid)] lg:min-h-0 lg:rounded-lg lg:text-[12px] lg:font-bold"
             >
               {loading ? t.loading : t.loadMore}
             </button>
@@ -324,7 +329,7 @@ export function TuroUpdatesFeed({
               <button
                 type="button"
                 onClick={() => setSelectedId(null)}
-                className="tap-press rounded-md border border-[var(--line)] px-2.5 py-1 text-[12px] font-bold"
+                className="tap-press flex h-11 items-center rounded-[10px] px-2 text-[15px] font-semibold text-[var(--ink)]"
               >
                 ← {t.back}
               </button>

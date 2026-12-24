@@ -84,22 +84,24 @@ export function TuroTasksView({
 
   return (
     <div className="space-y-3">
-      <MobilePageHeader title={t.title} />
+      {/* The phone's top bar names the tab; the segment row under it says
+          which of 客人 | 动态 | 待办 this is. */}
+      <MobilePageHeader title={getMessages(locale).shell.bottomNav.messages} />
 
       {feed ? (
         <section
-          className={`rounded-lg border px-3 py-2.5 sm:px-4 ${
+          className={`rounded-[var(--radius-list,12px)] border px-3.5 py-2.5 lg:rounded-lg lg:px-4 ${
             feed.stale
               ? "border-amber-300 bg-amber-50 text-amber-900"
               : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-mid)]"
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px] lg:text-[12px]">
             <span className={feed.stale ? "font-bold" : ""}>{t.syncedAgo(syncedAgo ?? "")}</span>
             <span className="t-meta">{t.count(tasks.length)}</span>
           </div>
           {feed.stale ? (
-            <p className="mt-1 text-[12px] leading-5">
+            <p className="mt-1 text-[13px] leading-5 lg:text-[12px]">
               <span className="font-bold">{t.staleTitle}</span> {t.staleBody}
             </p>
           ) : null}
@@ -118,74 +120,123 @@ export function TuroTasksView({
       ) : null}
 
       {groups.map((group) => (
-        <section
-          key={group.key}
-          className={`overflow-hidden rounded-lg border bg-[var(--surface)] ${
-            group.key === "overdue" ? "border-rose-300" : "border-[var(--line)]"
-          }`}
-        >
-          <header
-            className={`flex items-center justify-between border-b px-3 py-1.5 sm:px-4 ${
-              group.key === "overdue"
-                ? "border-rose-200 bg-rose-50 text-rose-700"
-                : "border-[var(--line)] bg-[var(--surface-muted)] text-[var(--ink-soft)]"
+        // Phone: the list style of the mobile design (group name above a
+        // white card, one row per task, actions as real buttons). Wide
+        // screens keep the old framed table.
+        <section key={group.key} className="space-y-1.5 lg:space-y-0">
+          <h3
+            className={`flex items-center justify-between px-1 text-[13px] font-semibold lg:hidden ${
+              group.key === "overdue" ? "text-rose-700" : "text-[var(--ink-soft)]"
             }`}
           >
-            <span className="t-eyebrow">{group.label}</span>
-            <span className="text-[11px] tabular-nums">{group.tasks.length}</span>
-          </header>
-          <ul className="divide-y divide-[var(--line)]">
-            {group.tasks.map((task) => {
-              const due = task.dueAt ? new Date(task.dueAt).getTime() - now : null;
-              const late = due != null && due < 0;
-              return (
-                <li key={task.id} className="px-3 py-2.5 sm:px-4">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded bg-[var(--surface-muted)] px-1.5 py-px font-mono text-[11px] font-bold text-[var(--ink-mid)]">
-                      {task.code}
-                    </span>
-                    <span className="text-[13px] font-bold text-[var(--ink)]">{task.title}</span>
-                    <span className={`chip ${SEVERITY_TONE[task.severity] ?? "chip-neutral"}`}>
-                      {t.severity[task.severity as keyof typeof t.severity] ?? task.severity}
-                    </span>
-                    {group.key === "overdue" && task.stage && (STAGES as readonly string[]).includes(task.stage) ? (
-                      <span className="chip chip-neutral">{t.stages[task.stage as (typeof STAGES)[number]]}</span>
-                    ) : null}
-                    <span
-                      className={`ml-auto text-[11.5px] tabular-nums ${
-                        late ? "font-bold text-rose-600" : "text-[var(--ink-soft)]"
-                      }`}
-                    >
-                      {due == null ? t.noDue : late ? t.overdueBy(span(due)) : t.dueIn(span(due))}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12.5px] leading-5 text-[var(--ink)]">{task.brief}</p>
-                  <div className="tap-row mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-soft)]">
-                    {task.plate ? <span>{task.plate}</span> : null}
-                    {task.remindCount > 0 ? <span>{t.reminded(task.remindCount)}</span> : null}
-                    {task.orderId ? (
-                      <Link
-                        href={`/orders/${task.orderId}`}
-                        className="font-bold text-[var(--brand)] underline underline-offset-2"
+            <span>{group.label}</span>
+            <span className="tabular-nums">{group.tasks.length}</span>
+          </h3>
+          <div
+            className={`overflow-hidden rounded-[var(--radius-list,12px)] border bg-[var(--surface)] lg:rounded-lg ${
+              group.key === "overdue" ? "border-rose-300" : "border-[var(--line)]"
+            }`}
+          >
+            <header
+              className={`hidden items-center justify-between border-b px-4 py-1.5 lg:flex ${
+                group.key === "overdue"
+                  ? "border-rose-200 bg-rose-50 text-rose-700"
+                  : "border-[var(--line)] bg-[var(--surface-muted)] text-[var(--ink-soft)]"
+              }`}
+            >
+              <span className="t-eyebrow">{group.label}</span>
+              <span className="text-[11px] tabular-nums">{group.tasks.length}</span>
+            </header>
+            <ul className="divide-y divide-[var(--line)]">
+              {group.tasks.map((task) => {
+                const due = task.dueAt ? new Date(task.dueAt).getTime() - now : null;
+                const late = due != null && due < 0;
+                return (
+                  <li key={task.id} className="px-3.5 py-3 lg:px-4 lg:py-2.5">
+                    <div className="flex items-start gap-2 lg:flex-wrap lg:items-center lg:gap-1.5">
+                      <span className="hidden rounded bg-[var(--surface-muted)] px-1.5 py-px font-mono text-[11px] font-bold text-[var(--ink-mid)] lg:inline">
+                        {task.code}
+                      </span>
+                      <span className="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-[var(--ink)] lg:flex-none lg:text-[13px] lg:font-bold">
+                        {task.title}
+                      </span>
+                      <span className={`chip hidden lg:inline-flex ${SEVERITY_TONE[task.severity] ?? "chip-neutral"}`}>
+                        {t.severity[task.severity as keyof typeof t.severity] ?? task.severity}
+                      </span>
+                      {group.key === "overdue" && task.stage && (STAGES as readonly string[]).includes(task.stage) ? (
+                        <span className="chip chip-neutral hidden lg:inline-flex">
+                          {t.stages[task.stage as (typeof STAGES)[number]]}
+                        </span>
+                      ) : null}
+                      <span
+                        className={`ml-auto shrink-0 pt-0.5 text-[13px] tabular-nums lg:pt-0 lg:text-[11.5px] ${
+                          late ? "font-semibold text-rose-600" : "text-[var(--ink-soft)]"
+                        }`}
                       >
-                        {t.viewOrder}
-                      </Link>
+                        {due == null ? t.noDue : late ? t.overdueBy(span(due)) : t.dueIn(span(due))}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[13px] leading-5 text-[var(--ink-mid)] lg:text-[12.5px] lg:text-[var(--ink)]">
+                      {task.brief}
+                    </p>
+                    {/* Phone: what the task is, in one quiet line. */}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--ink-soft)] lg:hidden">
+                      <span className={`chip ${SEVERITY_TONE[task.severity] ?? "chip-neutral"}`}>
+                        {t.severity[task.severity as keyof typeof t.severity] ?? task.severity}
+                      </span>
+                      <span className="font-mono">{task.code}</span>
+                      {task.plate ? <span>· {task.plate}</span> : null}
+                      {task.remindCount > 0 ? <span>· {t.reminded(task.remindCount)}</span> : null}
+                    </div>
+                    {task.orderId || task.turoUrl ? (
+                      <div className="mt-2.5 flex gap-2 lg:hidden">
+                        {task.orderId ? (
+                          <Link
+                            href={`/orders/${task.orderId}`}
+                            className="tap-press flex h-11 flex-1 items-center justify-center rounded-[10px] border border-[var(--line-strong)] text-[14px] font-semibold text-[var(--ink)]"
+                          >
+                            {t.viewOrder}
+                          </Link>
+                        ) : null}
+                        {task.turoUrl ? (
+                          <a
+                            href={task.turoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="tap-press flex h-11 flex-1 items-center justify-center rounded-[10px] bg-[var(--ink)] text-[14px] font-semibold text-white"
+                          >
+                            {t.openOnTuro} ↗
+                          </a>
+                        ) : null}
+                      </div>
                     ) : null}
-                    {task.turoUrl ? (
-                      <a
-                        href={task.turoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-bold text-[var(--brand)] underline underline-offset-2"
-                      >
-                        {t.openOnTuro} ↗
-                      </a>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                    <div className="tap-row mt-1 hidden flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[var(--ink-soft)] lg:flex">
+                      {task.plate ? <span>{task.plate}</span> : null}
+                      {task.remindCount > 0 ? <span>{t.reminded(task.remindCount)}</span> : null}
+                      {task.orderId ? (
+                        <Link
+                          href={`/orders/${task.orderId}`}
+                          className="font-bold text-[var(--brand)] underline underline-offset-2"
+                        >
+                          {t.viewOrder}
+                        </Link>
+                      ) : null}
+                      {task.turoUrl ? (
+                        <a
+                          href={task.turoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold text-[var(--brand)] underline underline-offset-2"
+                        >
+                          {t.openOnTuro} ↗
+                        </a>
+                      ) : null}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </section>
       ))}
     </div>

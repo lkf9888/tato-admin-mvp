@@ -3,7 +3,6 @@
 import Link from "next/link";
 import {
   Bell,
-  BookText,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -525,6 +524,14 @@ export function GuestMessagesView({
   // once about a parking spot is remembered by what they said.
   const normalizedSearch = search.trim().toLowerCase();
   const openThreadCount = useMemo(() => threads.filter((thread) => thread.openCount > 0).length, [threads]);
+  // A phone opens on who is waiting (mobile design 2026-12), when anyone
+  // is; a wide screen keeps opening on everything.
+  const phoneDefaultApplied = useRef(false);
+  useEffect(() => {
+    if (phoneDefaultApplied.current) return;
+    phoneDefaultApplied.current = true;
+    if (openThreadCount > 0 && window.matchMedia("(max-width: 1023px)").matches) setFilter("open");
+  }, [openThreadCount]);
   const ordersById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
   // The conversation a pinned Turo request belongs to: the same rule
   // the nav badge counts with (lib/turo-pending-requests).
@@ -1022,12 +1029,20 @@ export function GuestMessagesView({
     <>
       {/* On a phone the library (its tab is hidden there) and the alert
           settings sit in the top bar, so the search box gets the row. */}
+      {/* The phone's top bar names the tab (客人 | 动态 | 待办 sit under
+          it) and keeps the AI templates in the corner, as a word. */}
       <MobilePageHeader
+        title={messages.shell.bottomNav.messages}
         actions={
           <>
-            <MobileIconButton label={t.tabLibrary} href="/messages/ai-templates">
-              <BookText className="h-[19px] w-[19px]" aria-hidden />
-            </MobileIconButton>
+            <Link
+              href="/messages/ai-templates"
+              aria-label={t.tabLibrary}
+              title={t.tabLibrary}
+              className="tap-compact hit-area flex h-9 shrink-0 items-center rounded-lg px-2.5 text-[15px] font-semibold text-[var(--brand)] active:bg-[var(--surface-muted)]"
+            >
+              {t.templatesShort}
+            </Link>
             {/* Notification settings live on the settings page now. */}
             <MobileIconButton label={t.alertsButton} href="/account-settings#notifications">
               <Bell className="h-[19px] w-[19px]" aria-hidden />
@@ -1057,7 +1072,7 @@ export function GuestMessagesView({
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder={t.searchPlaceholder}
                   aria-label={t.searchPlaceholder}
-                  className="tap-compact h-9 w-full rounded-full border border-[var(--line)] bg-[var(--surface-muted)] pl-9 pr-3 text-[13px] outline-none focus:border-[var(--line-strong)]"
+                  className="tap-compact h-11 w-full rounded-full border border-[var(--line)] bg-[var(--surface-muted)] pl-9 pr-3 text-[15px] outline-none focus:border-[var(--line-strong)] lg:h-9 lg:text-[13px]"
                 />
               </label>
               <Link
@@ -1088,7 +1103,7 @@ export function GuestMessagesView({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setFilter(value)}
-                    className={`tap-press tap-compact hit-area shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-[12px] font-semibold tabular-nums transition ${
+                    className={`tap-press tap-compact hit-area h-9 shrink-0 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold tabular-nums transition lg:h-auto lg:py-1 lg:text-[12px] ${value === "all" ? "order-last lg:order-none" : ""} ${
                       active
                         ? "bg-[var(--ink)] text-white"
                         : "bg-[var(--surface-muted)] text-[var(--ink-mid)] hover:text-[var(--ink)]"
@@ -1182,12 +1197,12 @@ export function GuestMessagesView({
                           {unread > 0 ? (
                             <span
                               aria-label={`${t.unreadBadge} ${unread}`}
-                              className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[10.5px] font-bold tabular-nums text-white"
+                              className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[12px] font-bold tabular-nums text-white lg:h-[18px] lg:min-w-[18px] lg:text-[10.5px]"
                             >
                               {unread}
                             </span>
                           ) : open ? (
-                            <span className="shrink-0 text-[10.5px] font-semibold text-[var(--ink-soft)]">{t.openBadge}</span>
+                            <span className="shrink-0 text-[12px] font-semibold text-[var(--ink-soft)] lg:text-[10.5px]">{t.openBadge}</span>
                           ) : null}
                         </span>
                         <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--ink-soft)]">

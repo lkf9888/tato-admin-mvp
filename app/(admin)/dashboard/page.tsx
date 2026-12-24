@@ -18,7 +18,11 @@ import { OnboardingChecklist } from "@/components/onboarding-checklist";
 import { OrderClickTracker } from "@/components/order-click-tracker";
 import { StatusBadge } from "@/components/status-badge";
 import { requireAccessContext } from "@/lib/auth";
-import { userRole } from "@/lib/access";
+import { canOpenPath, userRole } from "@/lib/access";
+import { listOpenTuroTasks } from "@/lib/agent-turo-tasks";
+import { listActiveAlerts, localizeAlert } from "@/lib/assistant-alerts";
+import { ListGroup, ListRow, ListRowLink } from "@/components/list-row";
+import { MobilePageHeader } from "@/components/mobile-chrome";
 import { getOnboardingProgress, ONBOARDING_LINKS, ONBOARDING_STEPS } from "@/lib/onboarding";
 import { correctedNetEarning } from "@/lib/ledger-policy";
 import { loadOrderAdjustments } from "@/lib/owner-ledger";
@@ -139,6 +143,8 @@ export default async function DashboardPage() {
     latestLogs,
     monthlyOrders,
     recentOrders,
+    assistantAlerts,
+    turoTasks,
   ] = await Promise.all([
     getI18n(),
     prisma.order.findMany({
@@ -185,6 +191,11 @@ export default async function DashboardPage() {
       },
     }),
     recentOrderViews({ workspaceId: workspace.id, userId: user.id, vehicleIds }),
+    // The phone's "To handle" card gathers what used to sit on their own
+    // pages (mobile design 2026-12, batch 1): the assistant's findings
+    // and the Turo to-dos, for whoever may open those pages.
+    canOpenPath(user, "/assistant") ? listActiveAlerts(workspace.id) : Promise.resolve([]),
+    canOpenPath(user, "/turo-tasks") ? listOpenTuroTasks(workspace.id) : Promise.resolve([]),
   ]);
   // The account's owner sets the account up; members land on a working one.
   const onboarding = userRole(user) === "OWNER" ? await getOnboardingProgress(workspace.id) : null;
@@ -277,31 +288,31 @@ export default async function DashboardPage() {
     const turoChat = turoReservationUrl(order, "messages");
     const location = event.location?.trim();
     const rowClass =
-      "tap-press group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-[var(--surface-muted)]";
+      "tap-press group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-[var(--surface-muted)] max-lg:min-h-[52px] max-lg:gap-x-3";
 
     const content = (
       <>
         <span className="flex items-center gap-1.5">
           <span
             className={cn(
-              "inline-flex w-9 justify-center rounded px-1 py-0.5 text-[10px] font-semibold",
+              "inline-flex w-9 justify-center rounded px-1 py-0.5 text-[10px] font-semibold max-lg:w-11 max-lg:text-[12px]",
               isPickup ? "bg-[var(--accent-soft)] text-[var(--ink)]" : "bg-[var(--ink)] text-white",
             )}
           >
             {isPickup ? eventMessages.pickupBadge : eventMessages.returnBadge}
           </span>
-          <span className="w-11 text-[12px] font-semibold tabular-nums text-[var(--ink)]">
+          <span className="w-11 text-[12px] font-semibold tabular-nums text-[var(--ink)] max-lg:w-12 max-lg:text-[13px]">
             {formatTimeOnly(event.time)}
           </span>
         </span>
         <span className="min-w-0">
-          <span className="block truncate text-[12.5px] font-semibold text-[var(--ink)]">
+          <span className="block truncate text-[12.5px] font-semibold text-[var(--ink)] max-lg:text-[15px]">
             {order.vehicle.plateNumber || order.vehicle.nickname}
             <span className="font-normal text-[var(--ink-soft)]"> · </span>
             {order.renterName}
           </span>
           <span
-            className="block truncate text-[11px] text-[var(--ink-soft)]"
+            className="block truncate text-[11px] text-[var(--ink-soft)] max-lg:text-[13px]"
             title={location || undefined}
           >
             {order.vehicle.plateNumber ? `${order.vehicle.nickname} · ` : ""}
@@ -354,15 +365,15 @@ export default async function DashboardPage() {
       href={`/orders/${order.id}`}
       title={eventMessages.openOrder}
       data-order-id={order.id}
-      className="tap-press group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-md px-2 py-1.5 hover:bg-[var(--surface-muted)]"
+      className="tap-press group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 rounded-md px-2 py-1.5 hover:bg-[var(--surface-muted)] max-lg:min-h-[52px]"
     >
       <span className="min-w-0">
-        <span className="block truncate text-[12.5px] font-semibold text-[var(--ink)]">
+        <span className="block truncate text-[12.5px] font-semibold text-[var(--ink)] max-lg:text-[15px]">
           {order.vehicle.plateNumber || order.vehicle.nickname}
           <span className="font-normal text-[var(--ink-soft)]"> · </span>
           {order.renterName}
         </span>
-        <span className="block truncate text-[11px] tabular-nums text-[var(--ink-soft)]">
+        <span className="block truncate text-[11px] tabular-nums text-[var(--ink-soft)] max-lg:text-[13px]">
           {order.vehicle.plateNumber ? `${order.vehicle.nickname} · ` : ""}
           {dashboardMessages.recentDates(formatDate(order.pickupDatetime, locale), formatDate(order.returnDatetime, locale))}
         </span>
@@ -378,7 +389,7 @@ export default async function DashboardPage() {
   );
 
   const panelLinkClass =
-    "tap-press shrink-0 text-[11px] font-medium text-[var(--ink-soft)] hover:text-[var(--brand)]";
+    "tap-press shrink-0 text-[11px] font-medium text-[var(--ink-soft)] hover:text-[var(--brand)] max-lg:text-[13px]";
 
   // On a phone each panel shows only under its own tab (DashboardDayTabs);
   // spelled out in full so Tailwind sees every class.
@@ -417,7 +428,7 @@ export default async function DashboardPage() {
   );
 
   const emptyRow = (message: string) => (
-    <p className="rounded-md bg-[var(--surface-muted)] px-2 py-2.5 text-center text-[12px] text-[var(--ink-soft)]">
+    <p className="rounded-md bg-[var(--surface-muted)] px-2 py-2.5 text-center text-[12px] text-[var(--ink-soft)] max-lg:text-[13px]">
       {message}
     </p>
   );
@@ -478,8 +489,77 @@ export default async function DashboardPage() {
     },
   ];
 
+  // ---- Phone (mobile design 2026-12, batch 1): four numbers, what needs
+  // handling, the day's handovers, the month's net. Desktop keeps the
+  // nine-number strip and the three columns below.
+  const mobileMessages = dashboardMessages.mobile;
+  const mobileStats: Array<{ label: string; value: number; alert?: boolean }> = [
+    { label: dashboardMessages.metrics.pickupsLabel, value: todaysPickups },
+    { label: dashboardMessages.metrics.returnsLabel, value: todaysReturns },
+    { label: dashboardMessages.metrics.inUseLabel, value: todaysRentals },
+    { label: dashboardMessages.metrics.conflictsLabel, value: conflictOrders.length, alert: conflictOrders.length > 0 },
+  ];
+
+  type TodoTone = "bad" | "warn";
+  const tag = (label: string, tone: TodoTone) => (
+    <span
+      className={cn(
+        "rounded-md px-1.5 py-0.5 text-[12px] font-semibold",
+        tone === "bad" ? "bg-[var(--bad-bg)] text-[var(--bad-fg)]" : "bg-[var(--warn-bg)] text-[var(--warn-fg)]",
+      )}
+    >
+      {label}
+    </span>
+  );
+
+  // One row per car with overlapping bookings, not one per booking.
+  const conflictsByVehicle = new Map<string, { first: (typeof conflictOrders)[number]; count: number }>();
+  for (const order of conflictOrders) {
+    const entry = conflictsByVehicle.get(order.vehicleId);
+    if (entry) entry.count += 1;
+    else conflictsByVehicle.set(order.vehicleId, { first: order, count: 1 });
+  }
+  const todoRows: Array<{ key: string; href: string; title: string; subtitle: string; trailing?: React.ReactNode }> = [
+    ...[...conflictsByVehicle.values()].map(({ first, count }) => ({
+      key: `conflict-${first.vehicleId}`,
+      href: `/orders/${first.id}`,
+      title: mobileMessages.conflictTitle(first.vehicle.plateNumber || first.vehicle.nickname),
+      subtitle: mobileMessages.conflictDetail(first.vehicle.nickname, count),
+      trailing: tag(mobileMessages.urgent, "bad"),
+    })),
+    ...assistantAlerts.map((alert) => {
+      const text = localizeAlert(alert, locale);
+      return {
+        key: `alert-${alert.id}`,
+        href: alert.href || "/assistant",
+        title: text.title,
+        subtitle: `${text.body} · ${mobileMessages.assistant}`,
+        trailing:
+          alert.severity === "CRITICAL"
+            ? tag(mobileMessages.urgent, "bad")
+            : alert.severity === "WARNING"
+              ? tag(mobileMessages.dueSoon, "warn")
+              : undefined,
+      };
+    }),
+    ...turoTasks.map((task) => {
+      const overdue = task.dueAt != null && task.dueAt.getTime() < now.getTime();
+      return {
+        key: `turo-${task.id}`,
+        href: task.orderId ? `/orders/${task.orderId}` : "/turo-tasks",
+        title: [task.plate, task.title].filter(Boolean).join(" "),
+        subtitle: [task.brief, mobileMessages.turoTask].filter(Boolean).join(" · "),
+        trailing: overdue ? tag(mobileMessages.overdue, "bad") : undefined,
+      };
+    }),
+  ];
+  const TODO_LIMIT = 5;
+  const todoMoreHref = turoTasks.length > 0 ? "/turo-tasks" : assistantAlerts.length > 0 ? "/assistant" : "/orders";
+
   return (
     <div className="space-y-2.5">
+      {/* The bottom tab says 今天; so does the top bar on a phone. */}
+      <MobilePageHeader title={messages.shell.bottomNav.today} />
       {onboarding && !onboarding.finished ? (
         <OnboardingChecklist
           workspaceId={workspace.id}
@@ -491,9 +571,52 @@ export default async function DashboardPage() {
           }))}
         />
       ) : null}
+      <section aria-label={dashboardMessages.todayKicker} className="grid grid-cols-2 gap-2.5 lg:hidden">
+        {mobileStats.map((stat) => (
+          <div key={stat.label} className="rounded-[12px] border border-[var(--line)] bg-[var(--surface)] px-3.5 py-3">
+            <p className="truncate text-[13px] text-[var(--ink-soft)]">{stat.label}</p>
+            <p
+              className={cn(
+                "mt-0.5 text-[28px] font-semibold leading-tight tabular-nums",
+                stat.alert ? "text-[var(--bad-fg)]" : "text-[var(--ink)]",
+              )}
+            >
+              {stat.value}
+            </p>
+          </div>
+        ))}
+      </section>
+
+      <ListGroup
+        className="lg:hidden"
+        title={
+          <span className="flex items-baseline justify-between gap-2">
+            <span>
+              {mobileMessages.todo}
+              {todoRows.length > 0 ? <span className="ml-1 tabular-nums"> · {todoRows.length}</span> : null}
+            </span>
+            {todoRows.length > TODO_LIMIT ? (
+              <Link href={todoMoreHref} className="tap-compact text-[13px] font-medium text-[var(--brand)]">
+                {mobileMessages.seeAll} ›
+              </Link>
+            ) : null}
+          </span>
+        }
+      >
+        {todoRows.length === 0 ? (
+          <ListRow title={<span className="text-[15px] font-normal text-[var(--ink-soft)]">{mobileMessages.todoEmpty}</span>} />
+        ) : (
+          todoRows
+            .slice(0, TODO_LIMIT)
+            .map((row) => (
+              <ListRowLink key={row.key} href={row.href} title={row.title} subtitle={row.subtitle} trailing={row.trailing} />
+            ))
+        )}
+      </ListGroup>
+
       <section
         aria-label={`${dashboardMessages.todayKicker} · ${monthlyMessages.title(monthLabel)}`}
-        className="grid grid-cols-3 overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--line)] [gap:1px] sm:grid-cols-5 xl:grid-cols-9"
+        className="grid grid-cols-3 max-lg:hidden overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--line)] [gap:1px] sm:grid-cols-5 xl:grid-cols-9"
       >
         {stats.map((stat, index) => (
           <div
@@ -527,7 +650,7 @@ export default async function DashboardPage() {
       {/* One click to bring the latest Turo export in, on the settings
           the last import used. The component is the sync's; it owns the
           upload, the result lines and the refresh. */}
-      <div className="flex justify-end">
+      <div className="flex justify-end max-lg:hidden">
         <CsvQuickImportButton locale={locale} />
       </div>
 
@@ -598,7 +721,7 @@ export default async function DashboardPage() {
             </span>
             {/* Closed, it still says what happened last. */}
             {latestLogs[0] ? (
-              <span className="mt-0.5 block truncate pl-[18px] text-[11px] text-[var(--ink-soft)] group-open/activity:hidden">
+              <span className="mt-0.5 block truncate pl-[18px] text-[11px] text-[var(--ink-soft)] group-open/activity:hidden max-lg:text-[13px]">
                 {getActivityActionLabel(latestLogs[0].action, locale)} · {latestLogs[0].actor} ·{" "}
                 {formatDateTime(latestLogs[0].createdAt, locale)}
               </span>
@@ -610,12 +733,12 @@ export default async function DashboardPage() {
               : latestLogs.map((log) => (
                   <div key={log.id} className="flex items-baseline justify-between gap-2 rounded-md px-2 py-1.5">
                     <span className="min-w-0">
-                      <span className="block truncate text-[12.5px] font-medium text-[var(--ink)]">
+                      <span className="block truncate text-[12.5px] font-medium text-[var(--ink)] max-lg:text-[15px]">
                         {getActivityActionLabel(log.action, locale)}
                       </span>
-                      <span className="block truncate text-[11px] text-[var(--ink-soft)]">{log.actor}</span>
+                      <span className="block truncate text-[11px] text-[var(--ink-soft)] max-lg:text-[13px]">{log.actor}</span>
                     </span>
-                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--ink-soft)]">
+                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--ink-soft)] max-lg:text-[12px]">
                       {formatDateTime(log.createdAt, locale)}
                     </span>
                   </div>
@@ -625,6 +748,23 @@ export default async function DashboardPage() {
         </div>
       </OrderClickTracker>
       </DashboardDayTabs>
+
+      <ListGroup className="lg:hidden">
+        {canOpenPath(user, "/vehicle-roi") ? (
+          <ListRowLink
+            href="/vehicle-roi"
+            title={mobileMessages.monthNet}
+            subtitle={deltaHint}
+            trailing={<span className="text-[15px] font-semibold tabular-nums text-[var(--ink)]">{formatCurrency(currentMonthNet, locale)}</span>}
+          />
+        ) : (
+          <ListRow
+            title={mobileMessages.monthNet}
+            subtitle={deltaHint}
+            trailing={<span className="text-[15px] font-semibold tabular-nums text-[var(--ink)]">{formatCurrency(currentMonthNet, locale)}</span>}
+          />
+        )}
+      </ListGroup>
     </div>
   );
 }

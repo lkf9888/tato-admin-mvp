@@ -46,11 +46,11 @@ export function OnboardingChecklist({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-[14px] font-semibold text-[var(--ink)]">{t.title}</h2>
-          <p className="mt-0.5 text-[11.5px] text-[var(--ink-soft)]">{t.progress(done, steps.length)}</p>
+          <p className="mt-0.5 text-[11.5px] text-[var(--ink-soft)] max-lg:text-[13px]">{t.progress(done, steps.length)}</p>
         </div>
         <button
           type="button"
-          className="text-[11.5px] text-[var(--ink-soft)] underline underline-offset-2 hover:text-[var(--ink)]"
+          className="text-[11.5px] text-[var(--ink-soft)] underline underline-offset-2 hover:text-[var(--ink)] max-lg:min-h-11 max-lg:px-1 max-lg:text-[13px]"
           onClick={() => {
             setHidden(true);
             try {
@@ -68,11 +68,14 @@ export function OnboardingChecklist({
       </div>
       <ol className="mt-3 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
         {steps.map((step, index) => (
-          <li key={step.key}>
+          // On a phone only the steps still to do: done ones fold away
+          // (mobile design 2026-12, batch 1), so a nearly set-up account
+          // gets a line, not half the screen.
+          <li key={step.key} className={step.done ? "max-lg:hidden" : undefined}>
             <Link
               href={step.href}
               className={cn(
-                "tap-press flex h-full items-start gap-2.5 rounded-md border px-3 py-2 transition",
+                "tap-press flex h-full items-start gap-2.5 rounded-md border px-3 py-2 transition max-lg:min-h-[52px] max-lg:items-center",
                 step.done
                   ? "border-transparent bg-[var(--surface-muted)]/60 text-[var(--ink-soft)]"
                   : "border-[var(--line)] bg-white hover:border-[var(--accent)]",
@@ -87,18 +90,18 @@ export function OnboardingChecklist({
                 {step.done ? <Check className="h-3 w-3" aria-hidden /> : index + 1}
               </span>
               <span className="min-w-0">
-                <span className={cn("block text-[12.5px] font-semibold", step.done ? "line-through" : "text-[var(--ink)]")}>
+                <span className={cn("block text-[12.5px] font-semibold max-lg:text-[15px]", step.done ? "line-through" : "text-[var(--ink)]")}>
                   {t.steps[step.key].label}
                 </span>
                 {step.done ? null : (
-                  <span className="block text-[11px] leading-4 text-[var(--ink-soft)]">{t.steps[step.key].hint}</span>
+                  <span className="block text-[11px] leading-4 text-[var(--ink-soft)] max-lg:text-[13px] max-lg:leading-snug">{t.steps[step.key].hint}</span>
                 )}
               </span>
             </Link>
           </li>
         ))}
       </ol>
-      <Link href="/account-settings#install" className="mt-2.5 inline-block text-[11.5px] text-[var(--brand)] underline underline-offset-2">
+      <Link href="/account-settings#install" className="mt-2.5 inline-block text-[11.5px] text-[var(--brand)] underline underline-offset-2 max-lg:text-[13px]">
         {t.install}
       </Link>
     </section>

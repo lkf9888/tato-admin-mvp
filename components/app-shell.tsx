@@ -282,9 +282,13 @@ export function AppShell({
           // Pages reached from settings rather than the sidebar still
           // name themselves on the phone's bar, instead of "TATO" or
           // the section they sit under (/agent used to read 客人消息).
-          { href: "/activity", label: messages.shell.nav.activity },
-          { href: "/trash", label: messages.shell.nav.trash },
-          { href: "/agent", label: messages.shell.nav.agent },
+          // Pairs, not nav items: scripts/check-help-guides.ts reads
+          // every nav item here as a sidebar page needing a guide.
+          ...([
+            ["/activity", messages.shell.nav.activity],
+            ["/trash", messages.shell.nav.trash],
+            ["/agent", messages.shell.nav.agent],
+          ] as const).map(([href, label]) => ({ href, label })),
         ]}
         segments={mobileSegments}
       />

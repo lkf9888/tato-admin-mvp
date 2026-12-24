@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.105.1 - 2026-12-24
+
+CI only; nothing changes on screen. v1.105.0 named the activity log, the trash and API tokens on the phone's top bar by adding them to the shell's nav items, and `check:help` reads every nav item in `app-shell.tsx` as a sidebar page that needs a help guide, so CI went red (the regression, type-check and build steps after it were skipped). The same titles are now written as pairs the check does not read. Kevin, 12-24: 「可以，提交推送」.
+
 ## v1.105.0 - 2026-12-24
 
 ### Phones, batch 4: settings, records and the shared pages

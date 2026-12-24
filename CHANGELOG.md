@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.104.0 - 2026-12-24
+
+### Phones, batch 3: the rental site, contracts and payouts
+
+Batch 3 of the phone redesign. Kevin, 12-24: 「批准第 3 批」. Phone widths only; desktop layouts are unchanged, and nothing about prices, deposits, refunds, Stripe or contract signing changed.
+
+- **Direct booking home**: a red 「Stripe 收款未接通」 row on top when payouts are not connected (home page only), then a 车辆 · 押金 · 租车网站 segment row. One car per row (plate, model · daily rate, listed or not); the whole row opens the editor. The other tools fold into 设置 and 更多 groups; the ten tabs are hidden on a phone.
+- **Deposits**: grouped into overdue, due this week, later and returned; each deposit is one row that opens to its details and actions. 20 per page with prev/next (`?page=`).
+- **Dynamic pricing**: the two switches first; limits and rules folded by default.
+- **Ad copy**: one collapsible row per platform.
+- **Turo photo import**: the steps plus "do this step on a computer"; the bookmarklet is hidden.
+- **Site settings**: the launch check comes first; the five form sections fold into rows (folded fields still submit), and 去处理 opens the matching one.
+- **Contracts**: 已发 / 模板 segments; 发送合同 opens its own view with the existing numbered steps. The envelopes table stacks into cards.
+- **Payouts**: just the status card and full-width buttons.
+- **Change requests**: larger text and 44px buttons.
+
 ## v1.103.0 - 2026-12-24
 
 ### Phones, batch 2: the fleet and the money

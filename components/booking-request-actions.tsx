@@ -63,7 +63,7 @@ export function BookingRequestActions({
           type="button"
           disabled={pending || deciding !== null}
           onClick={() => decide("APPROVE")}
-          className="rounded-md bg-[var(--ink)] px-3 py-1.5 text-[12px] font-medium text-white disabled:opacity-60"
+          className="rounded-md bg-[var(--ink)] px-3 py-1.5 text-[12px] font-medium text-white disabled:opacity-60 max-sm:min-h-11 max-sm:flex-1 max-sm:rounded-[10px] max-sm:text-[15px]"
           style={{ backgroundColor: "var(--ink)", color: "var(--surface)" }}
         >
           <BusyLabel busy={deciding === "APPROVE"} idle={copy.approveAction} working={waitCopy.approving} />
@@ -72,7 +72,7 @@ export function BookingRequestActions({
           type="button"
           disabled={pending || deciding !== null}
           onClick={() => decide("DECLINE")}
-          className="rounded-md border border-[color:var(--line-strong)] px-3 py-1.5 text-[12px] text-[color:var(--ink-mid)] disabled:opacity-60"
+          className="rounded-md border border-[color:var(--line-strong)] px-3 py-1.5 text-[12px] text-[color:var(--ink-mid)] disabled:opacity-60 max-sm:min-h-11 max-sm:flex-1 max-sm:rounded-[10px] max-sm:text-[15px]"
         >
           <BusyLabel busy={deciding === "DECLINE"} idle={copy.declineAction} working={waitCopy.declining} />
         </button>

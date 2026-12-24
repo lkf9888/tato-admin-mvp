@@ -198,7 +198,7 @@ export function PayoutsPanel({
       <h1 className="sr-only">{t.kicker}</h1>
       {/* What the platform keeps is a fact about money, not decoration,
           so it stays when the page's hero card went. */}
-      <p className="inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-white/60 px-2.5 py-0.5 text-[11px] text-[var(--ink-soft)]">
+      <p className="inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-white/60 px-2.5 py-0.5 text-[11px] text-[var(--ink-soft)] max-sm:hidden">
         <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
         {t.platformFeeNote}
       </p>
@@ -209,7 +209,8 @@ export function PayoutsPanel({
         </div>
       )}
 
-      <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-3 sm:px-4">
+      {/* Phone: the status and its button only (mobile design 2026-12). */}
+      <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-3 max-sm:hidden sm:px-4">
         <p className="text-[10px] uppercase tracking-[0.24em] text-[var(--ink-soft)]">
           {t.howItWorks}
         </p>
@@ -225,18 +226,18 @@ export function PayoutsPanel({
         </ol>
       </section>
 
-      <section className={`rounded-lg border px-3 py-3 sm:px-4 ${statusTone.card}`}>
-        <p className="text-[10px] uppercase tracking-[0.24em] text-[var(--ink-soft)]">
+      <section className={`rounded-lg border px-3 py-3 max-sm:rounded-[12px] max-sm:px-3.5 sm:px-4 ${statusTone.card}`}>
+        <p className="text-[10px] uppercase tracking-[0.24em] text-[var(--ink-soft)] max-sm:text-[12px] max-sm:tracking-normal">
           {t.statusKicker}
         </p>
         <div className="mt-1.5 flex items-center gap-2">
           <span className={`h-2.5 w-2.5 rounded-full ${statusTone.dot}`} />
-          <h2 className="text-[1rem] font-semibold text-[var(--ink)]">{statusTitle}</h2>
+          <h2 className="text-[1rem] font-semibold text-[var(--ink)] max-sm:text-[17px]">{statusTitle}</h2>
         </div>
-        <p className="mt-1.5 text-[12px] leading-5 text-[var(--ink-soft)]">{statusCopy}</p>
+        <p className="mt-1.5 text-[12px] leading-5 text-[var(--ink-soft)] max-sm:text-[13px]">{statusCopy}</p>
 
         {snapshot.accountId && (
-          <dl className="mt-3 grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
+          <dl className="max-sm:hidden mt-3 grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
             <div>
               <dt className="text-[11px] uppercase tracking-[0.3em] text-[var(--ink-soft)]">
                 {t.accountIdLabel}
@@ -285,7 +286,7 @@ export function PayoutsPanel({
         )}
       </section>
 
-      <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-3 sm:px-4">
+      <section className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-3 py-3 max-sm:rounded-[12px] max-sm:px-3.5 sm:px-4">
         {status === "not_started" ? (
           <div className="space-y-3">
             <div>
@@ -298,7 +299,7 @@ export function PayoutsPanel({
                     key={option}
                     type="button"
                     onClick={() => setCountry(option)}
-                    className={`rounded-md border px-3 py-1.5 text-[12px] transition ${
+                    className={`rounded-md border px-3 py-1.5 text-[12px] transition max-sm:min-h-11 max-sm:flex-1 max-sm:rounded-[10px] max-sm:text-[15px] ${
                       country === option
                         ? "border-[var(--accent)] bg-[var(--accent)] text-white"
                         : "border-[var(--line)] bg-white text-[var(--ink)] hover:bg-[var(--surface-muted)]"
@@ -313,7 +314,7 @@ export function PayoutsPanel({
               type="button"
               onClick={handleStart}
               disabled={!configured || isStarting}
-              className="inline-flex items-center justify-center rounded-md bg-[var(--ink)] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[var(--ink)]/90 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center justify-center rounded-md bg-[var(--ink)] px-4 py-2 text-[12px] font-medium text-white max-sm:min-h-11 max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px] transition hover:bg-[var(--ink)]/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <BusyLabel busy={isStarting} idle={t.connectAction} working={t.connectLoading} />
             </button>
@@ -328,7 +329,7 @@ export function PayoutsPanel({
                   type="button"
                   onClick={handleConnectExisting}
                   disabled={!configured || isLinking}
-                  className="mt-2 inline-flex items-center justify-center rounded-md border border-[var(--line)] bg-white px-4 py-2 text-[12px] font-medium text-[var(--ink)] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="mt-2 inline-flex items-center justify-center rounded-md border border-[var(--line)] bg-white px-4 py-2 text-[12px] font-medium text-[var(--ink)] max-sm:min-h-11 max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <BusyLabel busy={isLinking} idle={t.existingAction} working={t.connectLoading} />
                 </button>
@@ -342,7 +343,7 @@ export function PayoutsPanel({
                 type="button"
                 onClick={handleResume}
                 disabled={!configured || isResuming}
-                className="inline-flex items-center justify-center rounded-md bg-[var(--ink)] px-4 py-2 text-[12px] font-medium text-white transition hover:bg-[var(--ink)]/90 disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex items-center justify-center rounded-md bg-[var(--ink)] px-4 py-2 text-[12px] font-medium text-white max-sm:min-h-11 max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px] transition hover:bg-[var(--ink)]/90 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <BusyLabel busy={isResuming} idle={t.continueAction} working={t.connectLoading} />
               </button>
@@ -351,7 +352,7 @@ export function PayoutsPanel({
               type="button"
               onClick={handleDashboard}
               disabled={!configured || isDashboardOpening}
-              className="inline-flex items-center justify-center rounded-md border border-[var(--line)] bg-white px-4 py-2 text-[12px] font-medium text-[var(--ink)] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center justify-center rounded-md border border-[var(--line)] bg-white px-4 py-2 text-[12px] font-medium text-[var(--ink)] max-sm:min-h-11 max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {t.dashboardAction}
             </button>
@@ -359,7 +360,7 @@ export function PayoutsPanel({
               type="button"
               onClick={handleRefresh}
               disabled={!configured || isRefreshing}
-              className="inline-flex items-center justify-center rounded-md border border-[var(--line)] bg-white px-4 py-2 text-[12px] font-medium text-[var(--ink)] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center justify-center rounded-md border border-[var(--line)] bg-white px-4 py-2 text-[12px] font-medium text-[var(--ink)] max-sm:min-h-11 max-sm:w-full max-sm:rounded-[10px] max-sm:text-[15px] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isRefreshing ? t.refreshing : t.refreshAction}
             </button>
@@ -367,7 +368,7 @@ export function PayoutsPanel({
               type="button"
               onClick={handleDisconnect}
               disabled={!configured || isDisconnecting}
-              className="inline-flex items-center justify-center rounded-md px-3 py-2 text-[12px] font-medium text-[color:var(--bad-fg)] transition hover:bg-[var(--bad-bg)] disabled:cursor-not-allowed disabled:opacity-60 sm:ml-auto"
+              className="inline-flex items-center justify-center rounded-md px-3 py-2 text-[12px] font-medium text-[color:var(--bad-fg)] max-sm:min-h-11 max-sm:w-full max-sm:text-[14px] transition hover:bg-[var(--bad-bg)] disabled:cursor-not-allowed disabled:opacity-60 sm:ml-auto"
             >
               <BusyLabel busy={isDisconnecting} idle={t.disconnectAction} working={t.connectLoading} />
             </button>

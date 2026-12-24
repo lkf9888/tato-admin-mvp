@@ -11,6 +11,7 @@ import {
   VEHICLE_FEATURES,
   type VehicleFeature,
 } from "@/lib/vehicle-features";
+import { ListGroup, ListRowButton } from "@/components/list-row";
 import { formatCurrency } from "@/lib/utils";
 
 export type FleetRow = {
@@ -107,6 +108,7 @@ export function DirectBookingFleetTable({
   fleet: FleetDefaults;
 }) {
   const copy = getMessages(locale).directBookingFleet;
+  const phoneCopy = getMessages(locale).directBookingPhone;
   const money = (value: number) => formatCurrency(value, locale);
 
   const [rows, setRows] = useState(initialRows);
@@ -267,9 +269,9 @@ export function DirectBookingFleetTable({
   const editing = editingId ? rows.find((row) => row.id === editingId) ?? null : null;
 
   return (
-    <section className="rounded-lg border border-[color:var(--line)] bg-[rgba(255,255,255,0.88)] shadow-[0_20px_50px_-40px_rgba(17,19,24,0.4)]">
-      {/* Toolbar: search, filters with counts, sort. */}
-      <div className="sticky top-0 z-10 space-y-2 rounded-t-lg border-b border-[color:var(--line)] bg-[var(--surface)]/95 px-3 py-3 backdrop-blur">
+    <section className="rounded-lg border border-[color:var(--line)] bg-[rgba(255,255,255,0.88)] shadow-[0_20px_50px_-40px_rgba(17,19,24,0.4)] max-sm:rounded-none max-sm:border-0 max-sm:bg-transparent max-sm:shadow-none">
+      {/* Toolbar: search, filters with counts, sort. On a phone, the search alone. */}
+      <div className="sticky top-0 z-10 space-y-2 rounded-t-lg border-b border-[color:var(--line)] bg-[var(--surface)]/95 px-3 py-3 backdrop-blur max-sm:static max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:pb-2.5 max-sm:backdrop-blur-none">
         <div className="flex flex-wrap items-center gap-2">
           <input
             ref={searchRef}
@@ -278,9 +280,9 @@ export function DirectBookingFleetTable({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={`${copy.searchPlaceholder}  /`}
-            className="h-9 min-w-0 flex-1 rounded-md border border-[color:var(--line)] bg-[var(--surface-muted)] px-3 text-[13px] text-[color:var(--ink)] sm:max-w-sm"
+            className="h-9 min-w-0 flex-1 rounded-md border border-[color:var(--line)] bg-[var(--surface-muted)] px-3 text-[13px] text-[color:var(--ink)] max-sm:h-11 max-sm:rounded-[10px] max-sm:bg-[var(--surface)] max-sm:text-[15px] sm:max-w-sm"
           />
-          <label className="flex items-center gap-1.5 text-[12px] text-[color:var(--ink-soft)]">
+          <label className="flex items-center max-sm:hidden gap-1.5 text-[12px] text-[color:var(--ink-soft)]">
             {copy.sortLabel}
             <select
               value={sort}
@@ -294,11 +296,11 @@ export function DirectBookingFleetTable({
               ))}
             </select>
           </label>
-          <span className="ml-auto text-[12px] tabular-nums text-[color:var(--ink-soft)]">
+          <span className="ml-auto text-[12px] tabular-nums text-[color:var(--ink-soft)] max-sm:hidden">
             {copy.countSummary(visible.length, counts.all)}
           </span>
         </div>
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5 max-sm:hidden">
           {FILTERS.map((value) => (
             <button
               key={value}
@@ -339,8 +341,33 @@ export function DirectBookingFleetTable({
 
       {visible.length === 0 ? (
         <p className="px-3 py-8 text-center text-[13px] text-[color:var(--ink-soft)]">{copy.noMatches}</p>
-      ) : (
-        <ul>
+      ) : null}
+
+      {/* Phone: one row per car, the whole row opens it (mobile design 2026-12). */}
+      {visible.length > 0 ? (
+        <ListGroup className="sm:hidden">
+          {visible.map((row) => {
+            const rate = effectiveRate(row);
+            const live = isLive(row);
+            return (
+              <ListRowButton
+                key={row.id}
+                onClick={() => setEditingId(row.id)}
+                title={row.plate}
+                subtitle={`${row.title} · ${rate != null ? phoneCopy.perDay(money(rate)) : phoneCopy.noRate}`}
+                trailing={
+                  <span className={live ? "font-medium text-[color:var(--ok-fg)]" : undefined}>
+                    {live ? copy.filters.live : copy.filters.draft}
+                  </span>
+                }
+              />
+            );
+          })}
+        </ListGroup>
+      ) : null}
+
+      {visible.length === 0 ? null : (
+        <ul className="max-sm:hidden">
           {visible.map((row) => (
             <FleetTableRow
               key={row.id}

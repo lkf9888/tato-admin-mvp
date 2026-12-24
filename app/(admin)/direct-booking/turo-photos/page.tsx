@@ -52,7 +52,7 @@ export default async function TuroPhotosPage({
 
   return (
     <div className="space-y-3">
-      <DirectBookingSubpageFrame workspaceId={workspace.id} locale={locale} active="vehicles" />
+      <DirectBookingSubpageFrame workspaceId={workspace.id} locale={locale} active="vehicles" phoneTitle={messages.directBookingPhone.turoPhotos} />
       {listingId && photoIds.length > 0 ? (
         <TuroPhotoImport
           locale={locale}
@@ -66,16 +66,23 @@ export default async function TuroPhotosPage({
           }))}
         />
       ) : (
-        <section className="rounded-lg border border-[color:var(--line)] bg-[rgba(255,255,255,0.88)] px-3 py-3">
-          <h3 className="text-[1.05rem] font-semibold text-[color:var(--ink)]">{copy.title}</h3>
-          <ol className="mt-2 list-decimal space-y-1 pl-5 text-[12px] leading-5 text-[color:var(--ink-mid)]">
+        <section className="rounded-lg border border-[color:var(--line)] bg-[rgba(255,255,255,0.88)] px-3 py-3 max-sm:rounded-[12px] max-sm:px-3.5">
+          <h3 className="text-[1.05rem] font-semibold text-[color:var(--ink)] max-sm:hidden">{copy.title}</h3>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 text-[12px] leading-5 text-[color:var(--ink-mid)] max-sm:mt-0 max-sm:space-y-2 max-sm:text-[15px] max-sm:leading-6">
             {copy.steps.map((step) => (
               <li key={step}>{step}</li>
             ))}
           </ol>
+          {/* Phone: the bookmarklet has to be dragged to a desktop bookmarks bar,
+              so the phone only explains it (mobile design 2026-12). */}
+          <p className="mt-3 rounded-[10px] bg-[var(--surface-muted)] px-3 py-2.5 text-[13px] leading-5 text-[color:var(--ink-mid)] sm:hidden">
+            {messages.directBookingPhone.desktopOnly}
+          </p>
         </section>
       )}
-      <TuroBookmarklet locale={locale} origin={origin} />
+      <div className={listingId && photoIds.length > 0 ? undefined : "max-sm:hidden"}>
+        <TuroBookmarklet locale={locale} origin={origin} />
+      </div>
     </div>
   );
 }

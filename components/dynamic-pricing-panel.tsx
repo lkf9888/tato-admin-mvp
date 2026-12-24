@@ -2,7 +2,7 @@
 
 import { BusyLabel } from "@/components/booking-spinner";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { getMessages, type Locale } from "@/lib/i18n";
 import { formatCurrency } from "@/lib/utils";
@@ -72,6 +72,13 @@ export function DynamicPricingPanel({
   suggestions: Suggestion[];
 }) {
   const copy = getMessages(locale).directBookingPricing;
+  const phoneCopy = getMessages(locale).directBookingPhone;
+  // On a phone the limits and rules start folded, under the two switches
+  // (mobile design 2026-12: the page ran to 2,300px).
+  const knobsRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (knobsRef.current && window.matchMedia("(max-width: 639px)").matches) knobsRef.current.open = false;
+  }, []);
   const working = getMessages(locale).waitLabels.working;
   const money = (value: number) => formatCurrency(value, locale);
   const router = useRouter();
@@ -139,9 +146,9 @@ export function DynamicPricingPanel({
     });
   }
 
-  const field = "h-8 w-full rounded-md border border-[color:var(--line)] bg-white px-2 text-[12px] tabular-nums";
-  const button = "rounded-md border border-[color:var(--line)] bg-white px-3 py-1.5 text-[12px] font-medium text-[color:var(--ink)] disabled:opacity-50";
-  const primary = "rounded-md bg-[var(--ink)] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50";
+  const field = "h-8 w-full rounded-md border border-[color:var(--line)] bg-white px-2 text-[12px] tabular-nums max-sm:h-11 max-sm:rounded-[10px] max-sm:text-[15px]";
+  const button = "rounded-md border border-[color:var(--line)] bg-white px-3 py-1.5 text-[12px] font-medium text-[color:var(--ink)] disabled:opacity-50 max-sm:min-h-11 max-sm:rounded-[10px] max-sm:text-[14px]";
+  const primary = "rounded-md bg-[var(--ink)] px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50 max-sm:min-h-11 max-sm:rounded-[10px] max-sm:text-[14px]";
 
   const numberInput = (name: NumberField) => {
     const [label, hint] = copy.fields[name];
@@ -171,28 +178,31 @@ export function DynamicPricingPanel({
 
   return (
     <div className="space-y-3">
-      <section className="rounded-lg border border-[color:var(--line)] bg-[rgba(255,255,255,0.88)] px-3 py-3 sm:px-4">
-        <h3 className="text-[1.05rem] font-semibold text-[color:var(--ink)]">{copy.title}</h3>
-        <p className="mt-1 max-w-3xl text-[12px] leading-5 text-[color:var(--ink-soft)]">{copy.intro}</p>
+      <section className="rounded-lg border border-[color:var(--line)] bg-[rgba(255,255,255,0.88)] px-3 py-3 max-sm:rounded-[12px] max-sm:px-3.5 sm:px-4">
+        <h3 className="text-[1.05rem] font-semibold text-[color:var(--ink)] max-sm:hidden">{copy.title}</h3>
+        <p className="mt-1 max-w-3xl text-[12px] leading-5 text-[color:var(--ink-soft)] max-sm:mt-0 max-sm:text-[13px]">{copy.intro}</p>
 
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {[
             { checked: enabled, set: setEnabled, label: copy.enabledLabel, hint: copy.enabledHint, disabled: false },
             { checked: autoApply && enabled, set: setAutoApply, label: copy.autoApplyLabel, hint: copy.autoApplyHint, disabled: !enabled },
           ].map((toggle) => (
-            <label key={toggle.label} className={`flex gap-2 rounded-md border border-[color:var(--line)] bg-white p-2 ${toggle.disabled ? "opacity-50" : ""}`}>
-              <input type="checkbox" checked={toggle.checked} disabled={toggle.disabled} onChange={(event) => toggle.set(event.target.checked)} className="mt-0.5 shrink-0" />
+            <label key={toggle.label} className={`flex gap-2 rounded-md border border-[color:var(--line)] bg-white p-2 max-sm:min-h-[52px] max-sm:gap-3 max-sm:rounded-[10px] max-sm:p-3 ${toggle.disabled ? "opacity-50" : ""}`}>
+              <input type="checkbox" checked={toggle.checked} disabled={toggle.disabled} onChange={(event) => toggle.set(event.target.checked)} className="mt-0.5 shrink-0 max-sm:size-5" />
               <span>
-                <span className="block text-[12px] font-semibold text-[color:var(--ink)]">{toggle.label}</span>
-                <span className="block text-[11px] leading-4 text-[color:var(--ink-soft)]">{toggle.hint}</span>
+                <span className="block text-[12px] font-semibold text-[color:var(--ink)] max-sm:text-[15px]">{toggle.label}</span>
+                <span className="block text-[11px] leading-4 text-[color:var(--ink-soft)] max-sm:mt-0.5 max-sm:text-[13px] max-sm:leading-snug">{toggle.hint}</span>
               </span>
             </label>
           ))}
         </div>
 
-        <details className="mt-3" open={!settings.enabled}>
-          <summary className="cursor-pointer text-[12px] font-semibold text-[color:var(--ink)]">
-            {copy.sections.limits} · {copy.sections.factors} · {copy.sections.events} · {copy.sections.cars}
+        <details ref={knobsRef} className="mt-3" open={!settings.enabled}>
+          <summary className="cursor-pointer text-[12px] font-semibold text-[color:var(--ink)] max-sm:flex max-sm:min-h-11 max-sm:items-center max-sm:text-[15px]">
+            <span className="max-sm:hidden">
+              {copy.sections.limits} · {copy.sections.factors} · {copy.sections.events} · {copy.sections.cars}
+            </span>
+            <span className="sm:hidden">{phoneCopy.advanced}</span>
           </summary>
           <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--ink-soft)]">{copy.sections.limits}</p>
           <div className="mt-1 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{LIMIT_FIELDS.map(numberInput)}</div>
@@ -221,7 +231,7 @@ export function DynamicPricingPanel({
           <p className="mt-4 text-[11px] font-semibold uppercase tracking-wide text-[color:var(--ink-soft)]">{copy.sections.cars}</p>
           <div className="mt-1 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
             {vehicles.map((vehicle) => (
-              <label key={vehicle.id} className="flex items-center gap-2 text-[12px] text-[color:var(--ink)]">
+              <label key={vehicle.id} className="flex items-center gap-2 text-[12px] text-[color:var(--ink)] max-sm:min-h-11 max-sm:text-[15px]">
                 <input
                   type="checkbox"
                   className="shrink-0"

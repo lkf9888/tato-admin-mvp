@@ -3,7 +3,13 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { TAB_BAR_CLASS, tabBadgeClass, tabClass } from "@/components/direct-booking-nav";
+import {
+  DirectBookingPhoneBack,
+  TAB_BAR_CLASS,
+  tabBadgeClass,
+  tabClass,
+} from "@/components/direct-booking-nav";
+import { ListGroup, ListRowButton, ListRowLink } from "@/components/list-row";
 
 export type DirectBookingTab = {
   key: string;
@@ -21,6 +27,15 @@ export type DirectBookingTabLink = {
   badge?: string | number | null;
 };
 
+/** A row under the car list on a phone: a section here, or another page. */
+export type DirectBookingPhoneRow = {
+  key: string;
+  label: string;
+  trailing?: string | number | null;
+  /** Another page; without it the row opens the tab with this key. */
+  href?: string;
+};
+
 /**
  * The direct-booking page's sections as tabs.
  *
@@ -34,17 +49,40 @@ export function DirectBookingTabs({
   links = [],
   initialTab,
   label,
+  phone,
 }: {
   tabs: DirectBookingTab[];
   links?: DirectBookingTabLink[];
   initialTab: string;
   label: string;
+  /**
+   * The phone's layout (mobile design 2026-12): the tab row is hidden;
+   * the first tab shows `home` above it and `groups` of rows under it,
+   * and a row opens its section with a way back.
+   */
+  phone?: {
+    home: ReactNode;
+    backLabel: string;
+    groups: Array<{ title: string; rows: DirectBookingPhoneRow[] }>;
+  };
 }) {
   const fallback = tabs[0]?.key ?? "";
   const [active, setActive] = useState(
     tabs.some((tab) => tab.key === initialTab) ? initialTab : fallback,
   );
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+
+  // A link to ?tab= on this page (a row, a save that redirects) brings a
+  // new initialTab without remounting.
+  useEffect(() => {
+    if (tabs.some((tab) => tab.key === initialTab)) setActive(initialTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab]);
+
+  function openSection(key: string) {
+    setActive(key);
+    window.scrollTo({ top: 0 });
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -78,8 +116,19 @@ export function DirectBookingTabs({
     buttons.current.get(next.key)?.focus();
   }
 
+  const activeTab = tabs.find((tab) => tab.key === active);
+  const atHome = active === fallback;
+
   return (
     <div className="space-y-3">
+      {phone && atHome ? <div className="space-y-3 sm:hidden">{phone.home}</div> : null}
+      {phone && !atHome && activeTab ? (
+        <DirectBookingPhoneBack
+          backLabel={phone.backLabel}
+          title={activeTab.label}
+          onBack={() => openSection(fallback)}
+        />
+      ) : null}
       <div
         role="tablist"
         aria-label={label}
@@ -131,6 +180,31 @@ export function DirectBookingTabs({
           className="space-y-3"
         >
           {tab.panel}
+          {phone && tab.key === fallback ? (
+            <div className="space-y-4 sm:hidden">
+              {phone.groups.map((group) => (
+                <ListGroup key={group.title} title={group.title}>
+                  {group.rows.map((row) =>
+                    row.href ? (
+                      <ListRowLink
+                        key={row.key}
+                        href={row.href}
+                        title={row.label}
+                        trailing={row.trailing != null && row.trailing !== "" ? String(row.trailing) : undefined}
+                      />
+                    ) : (
+                      <ListRowButton
+                        key={row.key}
+                        onClick={() => openSection(row.key)}
+                        title={row.label}
+                        trailing={row.trailing != null && row.trailing !== "" ? String(row.trailing) : undefined}
+                      />
+                    ),
+                  )}
+                </ListGroup>
+              ))}
+            </div>
+          ) : null}
         </div>
       ))}
     </div>

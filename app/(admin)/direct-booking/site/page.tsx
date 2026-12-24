@@ -6,6 +6,7 @@ import { CopyUrlRow } from "@/components/copy-url-row";
 import { SiteContentEditor } from "@/components/site-content-editor";
 import { DirectBookingSubpageFrame } from "@/components/direct-booking-subpage-frame";
 import { SiteHealthPanel } from "@/components/site-health-panel";
+import { SitePhoneSection } from "@/components/site-phone-section";
 import { StickySaveBar } from "@/components/sticky-save-bar";
 import { parseHighlights, parseSiteTranslations } from "@/lib/rental-site-content";
 import { SITE_LOCALES, SITE_LOCALE_LABELS } from "@/lib/site-locale";
@@ -105,14 +106,19 @@ export default async function RentalSitePage({
     <div className="space-y-3">
       <DirectBookingSubpageFrame workspaceId={workspace.id} locale={locale} active="site" />
 
-      <section className={SECTION_CLASS}>
-        <p className="text-[10px] uppercase tracking-[0.24em] text-[color:var(--ink-soft)]">
+      {/* Phone: the checklist comes first (mobile design 2026-12). */}
+      <div className="sm:hidden">
+        <SiteHealthPanel locale={locale} checks={health} />
+      </div>
+
+      <section className={`${SECTION_CLASS} max-sm:rounded-[12px] max-sm:px-3.5 max-sm:shadow-none`}>
+        <p className="text-[10px] uppercase tracking-[0.24em] text-[color:var(--ink-soft)] max-sm:hidden">
           {copy.kicker}
         </p>
-        <div className="mt-1 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-4xl">
-            <h3 className="text-[1.05rem] font-semibold text-[color:var(--ink)]">{copy.title}</h3>
-            <p className="mt-2 text-[12px] leading-5 text-[color:var(--ink-soft)]">{copy.copy}</p>
+        <div className="mt-1 flex flex-col gap-3 max-sm:mt-0 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-4xl max-sm:hidden">
+            <h3 className="text-[1.05rem] font-semibold text-[color:var(--ink)] max-sm:hidden">{copy.title}</h3>
+            <p className="mt-2 text-[12px] leading-5 text-[color:var(--ink-soft)] max-sm:hidden">{copy.copy}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <span className="rounded-full border border-[rgba(17,19,24,0.08)] bg-white/78 px-3 py-1.5 text-[11px] text-[color:var(--ink-soft)]">
@@ -174,7 +180,9 @@ export default async function RentalSitePage({
         </div>
       </section>
 
-      <SiteHealthPanel locale={locale} checks={health} />
+      <div className="max-sm:hidden">
+        <SiteHealthPanel locale={locale} checks={health} />
+      </div>
 
       {errorMessage ? (
         <p className="rounded-lg border border-[color:var(--bad-fg)]/20 bg-[var(--bad-bg)] px-3 py-2 text-[12px] text-[color:var(--bad-fg)]">
@@ -187,11 +195,8 @@ export default async function RentalSitePage({
         </p>
       ) : null}
 
-      <form action={saveRentalSiteAction} className="space-y-3">
-        <section id="site-address" className={`${SECTION_CLASS} scroll-mt-20`}>
-          <h3 className="text-[11px] uppercase tracking-[0.18em] text-[color:var(--ink-soft)]">
-            {copy.sectionAddress}
-          </h3>
+      <form action={saveRentalSiteAction} className="space-y-3 max-sm:space-y-2">
+        <SitePhoneSection id="site-address" title={copy.sectionAddress} className={SECTION_CLASS}>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block min-w-0">
               <span className={LABEL_CLASS}>{copy.slugLabel}</span>
@@ -240,12 +245,9 @@ export default async function RentalSitePage({
               className="h-4 w-4 shrink-0 rounded border-[color:var(--line)]"
             />
           </label>
-        </section>
+        </SitePhoneSection>
 
-        <section id="site-content" className={`${SECTION_CLASS} scroll-mt-20`}>
-          <h3 className="text-[11px] uppercase tracking-[0.18em] text-[color:var(--ink-soft)]">
-            {copy.sectionContent}
-          </h3>
+        <SitePhoneSection id="site-content" title={copy.sectionContent} className={SECTION_CLASS}>
           <p className="mt-1 max-w-3xl text-[11px] leading-4 text-[color:var(--ink-soft)]">
             {copy.contentHint}
           </p>
@@ -267,12 +269,9 @@ export default async function RentalSitePage({
               highlights={parseHighlights(site?.highlights)}
             />
           </div>
-        </section>
+        </SitePhoneSection>
 
-        <section id="site-brand" className={`${SECTION_CLASS} scroll-mt-20`}>
-          <h3 className="text-[11px] uppercase tracking-[0.18em] text-[color:var(--ink-soft)]">
-            {copy.sectionBrand}
-          </h3>
+        <SitePhoneSection id="site-brand" title={copy.sectionBrand} className={SECTION_CLASS}>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block min-w-0">
               <span className={LABEL_CLASS}>{copy.accentColorLabel}</span>
@@ -312,12 +311,9 @@ export default async function RentalSitePage({
               ) : null}
             </label>
           </div>
-        </section>
+        </SitePhoneSection>
 
-        <section id="site-contact" className={`${SECTION_CLASS} scroll-mt-20`}>
-          <h3 className="text-[11px] uppercase tracking-[0.18em] text-[color:var(--ink-soft)]">
-            {copy.sectionContact}
-          </h3>
+        <SitePhoneSection id="site-contact" title={copy.sectionContact} className={SECTION_CLASS}>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block min-w-0">
               <span className={LABEL_CLASS}>{copy.contactEmailLabel}</span>
@@ -368,12 +364,9 @@ export default async function RentalSitePage({
               />
             </label>
           </div>
-        </section>
+        </SitePhoneSection>
 
-        <section id="site-tracking" className={`${SECTION_CLASS} scroll-mt-20`}>
-          <h3 className="text-[11px] uppercase tracking-[0.18em] text-[color:var(--ink-soft)]">
-            {copy.sectionTracking}
-          </h3>
+        <SitePhoneSection id="site-tracking" title={copy.sectionTracking} className={SECTION_CLASS}>
           <label className="mt-3 block max-w-sm min-w-0">
             <span className={LABEL_CLASS}>{copy.analyticsIdLabel}</span>
             <input
@@ -399,7 +392,7 @@ export default async function RentalSitePage({
           <p className="mt-3 max-w-md text-[11px] leading-4 text-[color:var(--ink-soft)]">
             {copy.trackingPurchaseNote}
           </p>
-        </section>
+        </SitePhoneSection>
 
         <StickySaveBar
           saveLabel={site ? copy.saveAction : copy.createAction}

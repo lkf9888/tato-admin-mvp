@@ -17,6 +17,8 @@ import {
 import { DirectBookingEmailEditor } from "@/components/direct-booking-email-editor";
 import {
   DirectBookingHeader,
+  DirectBookingPhoneSegments,
+  DirectBookingPhoneStripeBanner,
   directBookingSectionHref,
 } from "@/components/direct-booking-nav";
 import { DirectBookingTabs } from "@/components/direct-booking-tabs";
@@ -142,6 +144,7 @@ export default async function DirectBookingPage({
   }
 
   const directMessages = messages.directBookingPage;
+  const phoneCopy = messages.directBookingPhone;
   const fleetPolicy = normalizeBookingPolicy(savedPolicy);
   const forwardedHost = headerStore.get("x-forwarded-host") ?? headerStore.get("host");
   const forwardedProto = headerStore.get("x-forwarded-proto");
@@ -528,6 +531,63 @@ export default async function DirectBookingPage({
       <DirectBookingTabs
         label={directMessages.tabsLabel}
         initialTab={query.tab ?? "vehicles"}
+        phone={{
+          backLabel: phoneCopy.back,
+          home: [
+            <DirectBookingPhoneStripeBanner
+              key="stripe"
+              stripeReady={summary.stripeReady}
+              title={phoneCopy.stripeTitle}
+              body={phoneCopy.stripeBody}
+              action={phoneCopy.stripeAction}
+            />,
+            <DirectBookingPhoneSegments
+              key="segments"
+              label={phoneCopy.segmentsLabel}
+              active="vehicles"
+              labels={{
+                vehicles: directMessages.tabVehicles,
+                deposits: messages.directBookingDeposits.tab,
+                site: directMessages.tabSite,
+              }}
+            />,
+          ],
+          groups: [
+            {
+              title: phoneCopy.settingsGroup,
+              rows: [
+                { key: "rules", label: directMessages.tabRules },
+                { key: "pricing", label: phoneCopy.dynamicPricing, href: directBookingSectionHref("pricing") },
+                { key: "locations", label: directMessages.tabLocations, trailing: bookingLocations.length },
+                {
+                  key: "email",
+                  label: directMessages.tabEmail,
+                  trailing: emailEnabled ? directMessages.emailOn : directMessages.emailOff,
+                },
+                {
+                  key: "agreement",
+                  label: messages.directBookingAgreement.tab,
+                  trailing: agreement.isCustom
+                    ? messages.directBookingAgreement.tabCustom
+                    : messages.directBookingAgreement.tabDefault,
+                },
+              ],
+            },
+            {
+              title: phoneCopy.moreGroup,
+              rows: [
+                {
+                  key: "requests",
+                  label: directMessages.tabRequests,
+                  href: directBookingSectionHref("requests"),
+                  trailing: pendingRequests || null,
+                },
+                { key: "ads", label: messages.directBookingAds.tab, href: directBookingSectionHref("ads") },
+                { key: "turo-photos", label: phoneCopy.turoPhotos, href: "/direct-booking/turo-photos" },
+              ],
+            },
+          ],
+        }}
         tabs={[
           {
             key: "vehicles",

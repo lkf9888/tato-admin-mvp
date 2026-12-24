@@ -4,6 +4,7 @@ import { BusyLabel } from "@/components/booking-spinner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { parseChoices, resolveChoices, type TemplateChoice } from "@/lib/contract-choices";
@@ -287,6 +288,9 @@ export default function ContractsClient({
   locale: Locale;
 }) {
   const copy = getMessages(locale).contracts;
+  const phoneCopy = getMessages(locale).directBookingPhone;
+  // Phone only: which part of the contracts page is showing (mobile design 2026-12).
+  const [phoneView, setPhoneView] = useState<"sent" | "templates" | "send">("sent");
   const router = useRouter();
   const [templates, setTemplates] = useState(initialTemplates);
   const [envelopes, setEnvelopes] = useState(initialEnvelopes);
@@ -1851,9 +1855,63 @@ export default function ContractsClient({
 
   if (mode === "manage") {
     return (
-      <div className="max-w-7xl space-y-5 p-3 sm:p-6">
+      <div className="max-w-7xl space-y-5 p-3 max-sm:space-y-3 max-sm:px-0 max-sm:py-0 sm:p-6">
         <h1 className="sr-only">{copy.pageTitle}</h1>
-        <div className="flex justify-end">
+        {/* Phone: two segments, and sending opens as its own view (mobile design 2026-12). */}
+        {phoneView === "send" ? (
+          <div className="flex min-h-11 items-center gap-1 sm:hidden">
+            <button
+              type="button"
+              onClick={() => setPhoneView("sent")}
+              className="tap-compact -ml-1 flex min-h-11 items-center gap-0.5 pr-2 text-[15px] text-[color:var(--ink-soft)]"
+            >
+              <ChevronLeft className="size-5" aria-hidden />
+              {phoneCopy.contractsSent}
+            </button>
+            <span className="text-[17px] font-semibold text-[color:var(--ink)]">{phoneCopy.contractsSend}</span>
+          </div>
+        ) : (
+          <div className="space-y-2.5 sm:hidden">
+            <div
+              role="tablist"
+              className="grid grid-cols-2 gap-1 rounded-[10px] bg-[var(--surface-muted)] p-1"
+            >
+              {(["sent", "templates"] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  role="tab"
+                  aria-selected={phoneView === view}
+                  onClick={() => setPhoneView(view)}
+                  className={`flex h-9 items-center justify-center rounded-lg text-[14px] font-medium ${
+                    phoneView === view
+                      ? "bg-[var(--surface)] text-[color:var(--ink)] shadow-sm"
+                      : "text-[color:var(--ink-soft)]"
+                  }`}
+                >
+                  {view === "sent" ? phoneCopy.contractsSent : phoneCopy.contractsTemplates}
+                </button>
+              ))}
+            </div>
+            {phoneView === "sent" ? (
+              <button
+                type="button"
+                onClick={() => setPhoneView("send")}
+                className="btn-primary flex min-h-11 w-full items-center justify-center text-[15px]"
+              >
+                {phoneCopy.contractsSend}
+              </button>
+            ) : (
+              <Link
+                href="/contracts/templates/new"
+                className="btn-primary flex min-h-11 w-full items-center justify-center text-[15px]"
+              >
+                {copy.createTemplate}
+              </Link>
+            )}
+          </div>
+        )}
+        <div className="flex justify-end max-sm:hidden">
           <Link href="/contracts/templates/new" className="btn-primary text-center">
             {copy.createTemplate}
           </Link>
@@ -1862,8 +1920,8 @@ export default function ContractsClient({
         {error && <div className="rounded-lg border border-[color:var(--bad-fg)]/30 bg-[var(--bad-bg)] p-3 text-sm text-[color:var(--bad-fg)]">{error}</div>}
         {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div>}
 
-        <section className="card p-4">
-          <h2 className="text-lg font-semibold">{copy.templatesHeading}</h2>
+        <section className={`card p-4 max-sm:p-3.5 ${phoneView === "templates" ? "" : "max-sm:hidden"}`}>
+          <h2 className="text-lg font-semibold max-sm:hidden">{copy.templatesHeading}</h2>
           <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {templates.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[var(--line-strong)] p-4 text-sm text-[var(--ink-soft)]">
@@ -1905,9 +1963,9 @@ export default function ContractsClient({
           </div>
         </section>
 
-        <section className="card p-4">
-          <h2 className="text-lg font-semibold">{copy.sendHeading}</h2>
-          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        <section className={`card p-4 max-sm:p-3.5 ${phoneView === "send" ? "" : "max-sm:hidden"}`}>
+          <h2 className="text-lg font-semibold max-sm:text-[13px] max-sm:font-normal max-sm:text-[color:var(--ink-soft)]">{copy.sendHeading}</h2>
+          <div className="mt-3 grid gap-3 max-sm:gap-4 lg:grid-cols-2">
             {/* The order comes first because it fills in the rest: the
                 renter, the title, and where the signed PDF is filed. */}
             <label className="block text-sm">
@@ -2102,11 +2160,12 @@ export default function ContractsClient({
           )}
         </section>
 
-        <section className="card p-4">
-          <h2 className="text-lg font-semibold">{copy.envelopesHeading}</h2>
-          <div className="mt-3 overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead className="text-left text-[var(--ink-soft)]">
+        <section className={`card p-4 max-sm:p-3.5 ${phoneView === "sent" ? "" : "max-sm:hidden"}`}>
+          <h2 className="text-lg font-semibold max-sm:text-[15px]">{copy.envelopesHeading}</h2>
+          {/* Phone: each row reads as a stacked card instead of a wide table. */}
+          <div className="mt-3 overflow-x-auto max-sm:mt-1 max-sm:overflow-visible">
+            <table className="min-w-full text-sm max-sm:block max-sm:[&_tbody]:block max-sm:[&_td]:block max-sm:[&_td]:py-0.5 max-sm:[&_tr]:block max-sm:[&_tr]:py-2.5">
+              <thead className="text-left text-[var(--ink-soft)] max-sm:hidden">
                 <tr className="border-b">
                   <th className="py-2 pr-4">{copy.columnContract}</th>
                   <th className="py-2 pr-4">{copy.columnStatus}</th>
@@ -2195,10 +2254,10 @@ export default function ContractsClient({
           </div>
         </section>
 
-        <section className="card p-4">
+        <section className={`card p-4 max-sm:p-3.5 ${phoneView === "sent" ? "" : "max-sm:hidden"}`}>
           <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <h2 className="text-lg font-semibold">{copy.historyHeading}</h2>
+              <h2 className="text-lg font-semibold max-sm:text-[15px]">{copy.historyHeading}</h2>
               <p className="text-sm text-[var(--ink-soft)]">{copy.historyIntro}</p>
             </div>
             <div className="text-sm text-[var(--ink-soft)]">{copy.historyCount(completedEnvelopes.length)}</div>

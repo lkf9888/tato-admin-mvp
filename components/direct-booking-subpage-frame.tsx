@@ -1,6 +1,8 @@
 import {
   DirectBookingHeader,
   DirectBookingLinkTabs,
+  DirectBookingPhoneBack,
+  DirectBookingPhoneSegments,
   type DirectBookingSection,
 } from "@/components/direct-booking-nav";
 import { getDirectBookingSummary, getDirectBookingTabBadges } from "@/lib/direct-booking-summary";
@@ -15,10 +17,13 @@ export async function DirectBookingSubpageFrame({
   workspaceId,
   locale,
   active,
+  phoneTitle,
 }: {
   workspaceId: string;
   locale: Locale;
   active: DirectBookingSection;
+  /** On a phone, the name shown beside the way back, where the section is not one of the three segments. */
+  phoneTitle?: string;
 }) {
   const messages = getMessages(locale);
   const directMessages = messages.directBookingPage;
@@ -34,6 +39,36 @@ export async function DirectBookingSubpageFrame({
         stripeReady={summary.stripeReady}
         stripeMissingLabel={directMessages.stripeMissing}
       />
+      {active === "deposits" || active === "site" ? (
+        <DirectBookingPhoneSegments
+          label={messages.directBookingPhone.segmentsLabel}
+          active={active}
+          labels={{
+            vehicles: directMessages.tabVehicles,
+            deposits: messages.directBookingDeposits.tab,
+            site: directMessages.tabSite,
+          }}
+        />
+      ) : (
+        <DirectBookingPhoneBack
+          backLabel={messages.directBookingPhone.back}
+          title={
+            phoneTitle ??
+            {
+              vehicles: directMessages.tabVehicles,
+              rules: directMessages.tabRules,
+              locations: directMessages.tabLocations,
+              email: directMessages.tabEmail,
+              agreement: messages.directBookingAgreement.tab,
+              requests: directMessages.tabRequests,
+              deposits: messages.directBookingDeposits.tab,
+              pricing: messages.directBookingPricing.tab,
+              ads: messages.directBookingAds.tab,
+              site: directMessages.tabSite,
+            }[active]
+          }
+        />
+      )}
       <DirectBookingLinkTabs
         label={directMessages.tabsLabel}
         active={active}

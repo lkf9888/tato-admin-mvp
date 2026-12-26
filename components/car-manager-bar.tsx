@@ -15,11 +15,11 @@ export function CarManagerBar({ mods }: { mods: string[] }) {
         the top. Scoped here so the shell itself needs no change. */}
     <style>{`@media (min-width:1024px){[data-car-manager-bar] aside.fixed{top:44px}}`}</style>
     <nav
-      aria-label="Car Manager 平台"
+      aria-label="chebot 平台"
       className="z-50 flex h-11 box-content items-stretch gap-0.5 overflow-x-auto bg-[#1c2430] px-3 pt-[env(safe-area-inset-top)] text-[14px] leading-none text-white lg:sticky lg:top-0"
     >
       <span className="mr-1 self-center whitespace-nowrap border-r border-white/20 pl-0.5 pr-3.5 text-[12px] font-light tracking-[0.3em] max-[520px]:hidden">
-        CAR MANAGER
+        chebot
       </span>
       <a href={NAV_HOME} className={linkClass}>
         首页

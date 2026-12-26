@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.105.2 - 2026-12-25
+
+Car Manager is now called chebot. Visible text only: the bind page's heading and messages (Chinese and English) and the top bar shown to people who came in from chebot. Routes, `CAR_MANAGER_*` settings, code names and tables keep the old name, and TATO's own sign-in is unchanged. Kevin: 「提交上线」.
+
 ## v1.105.1 - 2026-12-24
 
 CI only; nothing changes on screen. v1.105.0 named the activity log, the trash and API tokens on the phone's top bar by adding them to the shell's nav items, and `check:help` reads every nav item in `app-shell.tsx` as a sidebar page that needs a help guide, so CI went red (the regression, type-check and build steps after it were skipped). The same titles are now written as pairs the check does not read. Kevin, 12-24: 「可以，提交推送」.

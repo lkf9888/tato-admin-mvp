@@ -10,33 +10,33 @@ export const dynamic = "force-dynamic";
 
 const COPY = {
   zh: {
-    title: "从车管家进入 TATO",
-    intro: "第一次从车管家进入，请输入你自己的 TATO 账号和密码，绑定一次。以后从车管家点 TATO 就直接进来。",
+    title: "从 chebot 进入 TATO",
+    intro: "第一次从 chebot 进入，请输入你自己的 TATO 账号和密码，绑定一次。以后从 chebot 点 TATO 就直接进来。",
     email: "TATO 邮箱",
     password: "TATO 密码",
     submit: "绑定并进入",
     invalid: "邮箱或密码不对，或这个账号不属于 SpeedX。",
-    changed: "另一个页面开始了新的车管家登录，请回到车管家重新点一次 TATO。",
-    who: "车管家账号",
+    changed: "另一个页面开始了新的 chebot 登录，请回到 chebot 重新点一次 TATO。",
+    who: "chebot 账号",
     throttled: "试错次数太多，请 15 分钟后再试。",
-    failedTitle: "没能从车管家进入",
-    failed: "这次进入已过期或没有通过车管家的校验。请回到车管家再点一次 TATO，或直接用账号密码登录。",
-    back: "回到车管家",
+    failedTitle: "没能从 chebot 进入",
+    failed: "这次进入已过期或没有通过 chebot 的校验。请回到 chebot 再点一次 TATO，或直接用账号密码登录。",
+    back: "回到 chebot",
     login: "用账号密码登录",
   },
   en: {
-    title: "Enter TATO from Car Manager",
-    intro: "The first time you come from Car Manager, sign in once with your own TATO email and password to link the accounts. After that, TATO opens straight from Car Manager.",
+    title: "Enter TATO from chebot",
+    intro: "The first time you come from chebot, sign in once with your own TATO email and password to link the accounts. After that, TATO opens straight from chebot.",
     email: "TATO email",
     password: "TATO password",
     submit: "Link and continue",
     invalid: "That email or password is wrong, or the account is not part of SpeedX.",
-    changed: "Another tab started a new Car Manager sign-in. Open TATO from Car Manager again.",
-    who: "Car Manager account",
+    changed: "Another tab started a new chebot sign-in. Open TATO from chebot again.",
+    who: "chebot account",
     throttled: "Too many tries. Try again in 15 minutes.",
-    failedTitle: "Could not enter from Car Manager",
-    failed: "This sign-in expired or was not confirmed by Car Manager. Open TATO from Car Manager again, or sign in with your email and password.",
-    back: "Back to Car Manager",
+    failedTitle: "Could not enter from chebot",
+    failed: "This sign-in expired or was not confirmed by chebot. Open TATO from chebot again, or sign in with your email and password.",
+    back: "Back to chebot",
     login: "Sign in with password",
   },
 };
@@ -57,7 +57,7 @@ export default async function CarManagerBindPage({
   return (
     <main className="flex min-h-dvh items-center justify-center bg-[#F6F6F7] px-4 py-10 text-[#15171C]">
       <div className="w-full max-w-sm rounded-[12px] border border-[#E6E7EA] bg-white p-6">
-        <p className="text-[12px] font-light tracking-[0.3em] text-[#5F646C]">CAR MANAGER</p>
+        <p className="text-[12px] font-light tracking-[0.3em] text-[#5F646C]">chebot</p>
         {pending ? (
           <>
             <h1 className="mt-2 text-[17px] font-semibold">{t.title}</h1>

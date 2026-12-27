@@ -249,8 +249,8 @@ export function parseSessionValue(value: string) {
 export const NAV_HOME = "https://app.speedxauto.co/";
 export const NAV_SETTINGS = "https://app.speedxauto.co/account";
 export const NAV_LINKS: ReadonlyArray<{ mod: string; label: string; href: string }> = [
-  { mod: "repair", label: "修车助手", href: "https://repair.speedxrental.com/workbench/auth/start" },
-  { mod: "photo", label: "拍照屋", href: "https://carwash.speedxrental.com/auth/start" },
-  { mod: "gps", label: "车辆定位", href: "https://gps.speedxrental.com/auth/start" },
+  { mod: "repair", label: "Fixdesk", href: "https://repair.speedxrental.com/workbench/auth/start" },
+  { mod: "photo", label: "自动拍照屋", href: "https://carwash.speedxrental.com/auth/start" },
+  { mod: "gps", label: "GPS 定位", href: "https://gps.speedxrental.com/auth/start" },
   { mod: "tato", label: "TATO", href: "/dashboard" },
 ];

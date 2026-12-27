@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.105.3 - 2026-12-27
+
+The chebot bar shows the platform's new module names: 修车助手 is now Fixdesk, 拍照屋 is 自动拍照屋, 车辆定位 is GPS 定位. Labels only; the links and module keys are unchanged. Kevin: 「提交上线」.
+
 ## v1.105.2 - 2026-12-25
 
 Car Manager is now called chebot. Visible text only: the bind page's heading and messages (Chinese and English) and the top bar shown to people who came in from chebot. Routes, `CAR_MANAGER_*` settings, code names and tables keep the old name, and TATO's own sign-in is unchanged. Kevin: 「提交上线」.

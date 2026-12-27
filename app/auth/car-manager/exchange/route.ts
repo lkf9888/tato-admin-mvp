@@ -16,6 +16,16 @@ import { ADMIN_COOKIE, ADMIN_SESSION_MAX_AGE_SECONDS, adminCookieOptions } from 
 
 export const dynamic = "force-dynamic";
 
+/**
+ * A relative Location: behind Railway's proxy `request.url` is the
+ * container's own address (https://0.0.0.0:8080), so an absolute URL built
+ * from it sends the browser nowhere. Browsers resolve a relative one against
+ * the address they actually used.
+ */
+function seeOther(path: string) {
+  return new NextResponse(null, { status: 303, headers: { Location: path } });
+}
+
 /** A __Host- cookie is only replaced by one with the same Secure and path. */
 function dropState(response: NextResponse) {
   response.cookies.set(STATE_COOKIE, "", hostCookie(0));
@@ -30,7 +40,7 @@ export async function GET(request: NextRequest) {
   if (!config) return new NextResponse("Not found", { status: 404 });
 
   const failed = () => {
-    const response = NextResponse.redirect(new URL("/auth/car-manager/bind?failed=1", request.url), 303);
+    const response = seeOther("/auth/car-manager/bind?failed=1");
     dropState(response);
     return response;
   };
@@ -57,7 +67,7 @@ export async function GET(request: NextRequest) {
         expiresAt: new Date(now + SESSION_SECONDS * 1000),
       },
     });
-    const response = NextResponse.redirect(new URL("/dashboard", request.url), 303);
+    const response = seeOther("/dashboard");
     dropState(response);
     response.cookies.set(BIND_COOKIE, "", hostCookie(0));
     response.cookies.set(
@@ -80,7 +90,7 @@ export async function GET(request: NextRequest) {
       expiresAt: new Date(now + BIND_SECONDS * 1000),
     },
   });
-  const response = NextResponse.redirect(new URL("/auth/car-manager/bind", request.url), 303);
+  const response = seeOther("/auth/car-manager/bind");
   dropState(response);
   response.cookies.set(BIND_COOKIE, createSignedSessionPayload(pending.id), hostCookie(BIND_SECONDS));
   return response;

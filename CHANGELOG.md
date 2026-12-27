@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.105.4 - 2026-12-27
+
+Coming in from chebot works again. After chebot sent people back, TATO redirected them to `https://0.0.0.0:8080/...` and Chrome refused the page: the exchange route built its redirects from `request.url`, which behind Railway's proxy is the container's own address. The three redirects now send a relative `Location`, which the browser resolves against the address it actually used; cookies are set as before. The middleware redirects already came out relative and are unchanged. Kevin: 「提交上线」.
+
 ## v1.105.3 - 2026-12-27
 
 The chebot bar shows the platform's new module names: 修车助手 is now Fixdesk, 拍照屋 is 自动拍照屋, 车辆定位 is GPS 定位. Labels only; the links and module keys are unchanged. Kevin: 「提交上线」.

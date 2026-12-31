@@ -40,6 +40,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx prisma generate
+      # The image generates it too (Dockerfile), and a type SQLite does not
+      # have stopped the v1.106.0 deploy there with everything here green.
+      - name: The SQLite client the image is built with
+        run: npx tsx scripts/derive-sqlite-schema.ts && npx prisma generate --schema prisma/sqlite/schema.prisma
       # ⚠️ The check that was missing when v0.88.0 took the site down for an
       # hour. Everything else here proves the code compiles; this proves the
       # migrations apply on top of what is deployed and match the schema.

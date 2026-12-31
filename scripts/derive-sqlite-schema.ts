@@ -30,7 +30,9 @@ const derived = source
   // Bookkeeping of the move, never copied: left out so that a rollback file
   // has exactly the tables the SQLite version (A) knows. An extra table
   // would make A's `db push` see data loss and refuse to start.
-  .replace(/\n(\/\/\/[^\n]*\n)*model DataMigration \{[^}]*\}\n?/, "\n");
+  .replace(/\n(\/\/\/[^\n]*\n)*model DataMigration \{[^}]*\}\n?/, "\n")
+  // SQLite has no lists. Json takes the same array and gives it back.
+  .replace(/^(\s+\w+\s+)String\[\]([ \t]+@default\(\[\]\))?/gm, (_, field: string, empty?: string) => `${field}Json${empty ? ' @default("[]")' : ""}`);
 if (derived.includes("model DataMigration")) throw new Error("could not leave DataMigration out of the SQLite schema");
 
 mkdirSync(path.resolve("prisma/sqlite"), { recursive: true });

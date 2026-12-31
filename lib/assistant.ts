@@ -1,6 +1,6 @@
 import { assistantMemoryPrompt } from "@/lib/assistant-memory";
 import { libraryDigest } from "@/lib/message-knowledge";
-import { loadKnowledge, loadVehicleLabels } from "@/lib/message-knowledge-server";
+import { libraryBudget, loadLibrary, loadVehicleLabels } from "@/lib/message-knowledge-server";
 import "server-only";
 
 import { InboundEmailKind, OrderStatus } from "@prisma/client";
@@ -315,13 +315,18 @@ export async function askAssistant(input: {
   question: string;
   history: Array<{ role: "USER" | "ASSISTANT"; content: string }>;
 }): Promise<AssistantReply> {
-  const [snapshot, memory, entries, vehicles] = await Promise.all([
+  const [snapshot, memory, { reader, entries }, vehicles] = await Promise.all([
     buildAssistantSnapshot(input.workspaceId),
     assistantMemoryPrompt(input.workspaceId),
-    loadKnowledge(input.workspaceId),
+    loadLibrary(input.workspaceId),
     loadVehicleLabels(input.workspaceId),
   ]);
-  const library = libraryDigest(entries, Object.fromEntries(vehicles.map((vehicle) => [vehicle.id, vehicle.label])));
+  const library = libraryDigest(
+    entries,
+    Object.fromEntries(vehicles.map((vehicle) => [vehicle.id, vehicle.label])),
+    reader === "legacy" ? null : input.question,
+    libraryBudget(reader),
+  );
 
   const messages: KimiMessage[] = [
     { role: "system", content: buildSystemPrompt(snapshot, input.operatorName, memory, library) },

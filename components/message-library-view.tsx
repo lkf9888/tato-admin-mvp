@@ -3,11 +3,11 @@
 import { useMemo, useRef, useState } from "react";
 import { Copy, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 
+import { AiPreview } from "@/components/memory-preview";
 import { MobilePageHeader } from "@/components/mobile-chrome";
 import { InlineSpinner } from "@/components/turo-task-progress";
 import { getMessages, type Locale } from "@/lib/i18n";
 import {
-  buildKnowledgeBlock,
   isExpired,
   KNOWLEDGE_KINDS,
   LOCATION_ROLES,
@@ -436,133 +436,6 @@ function Chip({ children, tone }: { children: React.ReactNode; tone?: "bad" }) {
     >
       {children}
     </span>
-  );
-}
-
-/**
- * The exact library text the AI receives for a car, a trip stage and a
- * guest message -- the same function the server uses, run here. What
- * the operator sees is what the AI reads, so a misfiled entry shows up
- * before a guest gets it.
- */
-function AiPreview({
-  entries,
-  vehicles,
-  vehicleLabel,
-  t,
-}: {
-  entries: KnowledgeEntry[];
-  vehicles: Vehicle[];
-  vehicleLabel: Record<string, string>;
-  t: Copy;
-}) {
-  const [vehicleId, setVehicleId] = useState<string>(vehicles[0]?.id ?? "");
-  const [stage, setStage] = useState<TripStage | "">("before_pickup");
-  const [question, setQuestion] = useState("");
-  const [pickupLocation, setPickupLocation] = useState("");
-  const [returnLocation, setReturnLocation] = useState("");
-  const [open, setOpen] = useState(false);
-
-  const block = useMemo(
-    () =>
-      buildKnowledgeBlock({
-        entries,
-        scope: { vehicleId: vehicleId || null, stage: stage || null, pickupLocation: pickupLocation.trim() || null, returnLocation: returnLocation.trim() || null },
-        question,
-        context: null,
-        vehicleLabels: vehicleLabel,
-      }),
-    [entries, vehicleId, stage, question, pickupLocation, returnLocation, vehicleLabel],
-  );
-  const usable = entries.filter((entry) => entry.aiEnabled && !isExpired(entry)).length;
-
-  return (
-    <aside className="h-fit rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 lg:sticky lg:top-3">
-      <h3 className="text-[14px] font-bold text-[var(--ink)]">{t.previewTitle}</h3>
-      <p className="mt-1 text-[11.5px] leading-4 text-[var(--ink-soft)]">{t.previewIntro}</p>
-      <div className="mt-2 grid gap-2">
-        <label className="grid gap-1 text-[11.5px] font-semibold text-[var(--ink-mid)]">
-          {t.previewCar}
-          <select
-            value={vehicleId}
-            onChange={(event) => setVehicleId(event.target.value)}
-            className="h-9 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-[13px] font-normal text-[var(--ink)]"
-          >
-            <option value="">{t.previewUnknownCar}</option>
-            {vehicles.map((vehicle) => (
-              <option key={vehicle.id} value={vehicle.id}>
-                {vehicle.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-[11.5px] font-semibold text-[var(--ink-mid)]">
-          {t.previewStage}
-          <select
-            value={stage}
-            onChange={(event) => setStage(event.target.value as TripStage | "")}
-            className="h-9 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-[13px] font-normal text-[var(--ink)]"
-          >
-            <option value="">{t.previewNoTrip}</option>
-            {TRIP_STAGES.map((value) => (
-              <option key={value} value={value}>
-                {t.stages[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-[11.5px] font-semibold text-[var(--ink-mid)]">
-          {t.previewLocation}
-          <input
-            value={pickupLocation}
-            onChange={(event) => setPickupLocation(event.target.value)}
-            placeholder="3211 Grant McConachie Way, Richmond"
-            className="h-9 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-[13px] font-normal text-[var(--ink)]"
-          />
-        </label>
-        <label className="grid gap-1 text-[11.5px] font-semibold text-[var(--ink-mid)]">
-          {t.previewReturnLocation}
-          <input
-            value={returnLocation}
-            onChange={(event) => setReturnLocation(event.target.value)}
-            className="h-9 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-[13px] font-normal text-[var(--ink)]"
-          />
-        </label>
-        <label className="grid gap-1 text-[11.5px] font-semibold text-[var(--ink-mid)]">
-          {t.previewQuestion}
-          <input
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            placeholder="Where do I pick up the car?"
-            className="h-9 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-[13px] font-normal text-[var(--ink)]"
-          />
-        </label>
-      </div>
-      <div className="mt-3 border-t border-[var(--line)] pt-2">
-        {block.text ? (
-          <>
-            <p className="text-[12px] font-semibold text-[var(--ink)]">{t.previewUsed(block.used.length, usable - block.used.length)}</p>
-            <ol className="mt-1 space-y-0.5 text-[12px] text-[var(--ink-mid)]">
-              {block.used.map((item, index) => (
-                <li key={item.id}>
-                  K{index + 1} · {t.kinds[item.kind]} · {item.label}
-                </li>
-              ))}
-            </ol>
-            <button type="button" onClick={() => setOpen((value) => !value)} className="tap-press mt-2 text-[12px] font-semibold text-[var(--brand)] underline underline-offset-2">
-              {open ? t.previewHide : t.previewShow}
-            </button>
-            {open ? (
-              <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--surface-muted)] p-2 text-[11px] leading-4 text-[var(--ink-mid)]">
-                {block.text}
-              </pre>
-            ) : null}
-          </>
-        ) : (
-          <p className="text-[12px] text-[var(--ink-soft)]">{t.previewNothing}</p>
-        )}
-      </div>
-    </aside>
   );
 }
 

@@ -18,6 +18,7 @@ async function withRows(emails: ReturnType<typeof email>[], recorded: { directio
   const handles = [
     replace(prisma.inboundEmail, 'findMany', async (args: any) => emails.filter(x => args.where.id.in.includes(x.id)).sort((a,b) => +b.receivedAt - +a.receivedAt).slice(0,args.take ?? 60)),
     replace(prisma.turoConversationMessage, 'findMany', async (args: any) => typeof args.where.reservationId === 'string' ? recorded : []),
+    replace(prisma.memorySetting, 'findUnique', async () => null),
     replace(prisma.assistantMemory, 'findMany', async () => []),
     replace(prisma.vehicleReplyKnowledge, 'findFirst', async () => null),
     replace(prisma.messageTemplate, 'findMany', async () => []),

@@ -101,7 +101,7 @@ const NUMBER_WORDS = String.raw`(?:zero|one|two|three|four|five|six|seven|eight|
 export function exampleText(text: string) {
   return text
     .normalize("NFKC")
-    .replace(/\S+@\S+\.\w+/g, "[email]")
+    .replace(/[^\s@]{1,64}@[^\s@]{1,190}/g, "[email]")
     .replace(/https?:\/\/\S+|www\.\S+/gi, "[link]")
     .replace(/\s+/g, " ")
     .trim()
@@ -118,7 +118,7 @@ export function exampleText(text: string) {
 
 /** Any answer that talks about getting in -- opening, locks, keys, codes,
  *  doors -- is left out whole, topic or not ("Use bluebird to open it"). */
-const ENTRY_WORDS = /\b(?:open|unlock|lock|locked|key|keys|keyless|code|codes|pin|password|passcode|lockbox|keybox|door|gate|entry|access|fob|combo|combination)\b|钥匙|密码|开锁|解锁|锁|门禁|开门/i;
+export const ENTRY_WORDS = /\b(?:open|unlock|lock|locked|key|keys|keyless|code|codes|pin|password|passcode|lockbox|keybox|door|gate|entry|access|fob|combo|combination)\b|钥匙|密码|开锁|解锁|锁|门禁|开门/i;
 
 export function rankPastReplies(input: {
   pairs: ReturnType<typeof pairConversations>;

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { AGENT_SCOPES, createAgentToken, type AgentScope } from "@/lib/agent-auth";
+import { userRole } from "@/lib/access";
 import { requireCurrentAdminContext } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -58,6 +59,10 @@ export async function POST(request: Request) {
   const parsed = createSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: "VALIDATION_ERROR" }, { status: 400 });
+  }
+  // Acts on Memory with nobody confirming, so only the owner hands it out.
+  if (parsed.data.scopes.includes("memory:write") && userRole(context.user) !== "OWNER") {
+    return NextResponse.json({ error: "OWNER_ONLY" }, { status: 403 });
   }
 
   const { token, record } = await createAgentToken({

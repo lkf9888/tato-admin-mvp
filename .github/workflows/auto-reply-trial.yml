@@ -1,0 +1,24 @@
+name: AI reply drafts
+
+# Writes a draft for new guest messages, for staff to read and send, in a
+# workspace whose owner turned drafts on. Sends nothing.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Draft for new messages
+        run: |
+          code=$(curl -sS --max-time 330 -o /tmp/out.json -w "%{http_code}" \
+            -X POST https://tatocar.co/api/messages/auto-reply/run \
+            -H "x-tato-sync-secret: ${{ secrets.GMAIL_SYNC_SECRET }}")
+          cat /tmp/out.json
+          echo ""
+          if [ "$code" != "200" ]; then
+            echo "::error::AI reply drafts returned HTTP $code"
+            exit 1
+          fi

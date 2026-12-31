@@ -37,6 +37,13 @@ import { prisma } from "@/lib/prisma";
 // emailed at once and the send cannot be taken back, only voided on the
 // contracts page. Its own tick for the same reason (v1.94.0).
 //
+// `memory:propose` suggests entries for Memory; each waits for the owner on
+// the memory page. `memory:write` adds them outright, and changes or
+// deletes one only with the owner's words, which are kept with the change
+// (lib/memory-agent.ts). Once a workspace reads Memory, `templates:write`
+// counts as `memory:propose`: an old permission does not grow into the
+// right to change the library.
+//
 // `marketing:read` is the opposite end: aggregates only, for a marketing
 // assistant. It opens `/api/agent/marketing/*` and nothing else -- not
 // `read`, which reaches orders and therefore guests' names and phones.
@@ -46,6 +53,8 @@ export const AGENT_SCOPES = [
   "messages:write",
   "orders:write",
   "templates:write",
+  "memory:propose",
+  "memory:write",
   "contracts:send",
   "marketing:read",
 ] as const;

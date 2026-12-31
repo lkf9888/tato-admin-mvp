@@ -345,10 +345,14 @@ export function extractGuestMessageText(bodyText: string, subject: string): stri
 
   // Drop the header line, which is the subject with a full stop. Match
   // on the shared prefix rather than equality: Turo appends the car to
-  // one and not always the other.
-  const subjectStem = subject.replace(/[.!]$/, "").slice(0, 40).toLowerCase();
+  // one and not always the other. The co-host label is taken off both
+  // sides first: Turo puts "(Kevin's vehicle) - " on the subject but
+  // not on the header, so comparing them as written left the header in
+  // every co-hosted guest's message.
+  const comparable = (value: string) => splitCoHostPrefix(normalize(value)).rest.toLowerCase();
+  const subjectStem = comparable(subject).replace(/[.!]$/, "");
   const body = lines.filter((line) => {
-    const lower = line.toLowerCase();
+    const lower = comparable(line);
     if (subjectStem && lower.startsWith(subjectStem.slice(0, Math.min(30, subjectStem.length)))) {
       return false;
     }

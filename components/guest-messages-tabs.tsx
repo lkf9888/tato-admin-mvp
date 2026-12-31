@@ -26,7 +26,8 @@ export function GuestMessagesTabs({
   return (
     <nav className="flex items-center gap-1" aria-label={`${labels.messages} / ${labels.library}`}>
       {tab("messages", "/messages", labels.messages)}
-      {tab("library", "/messages/ai-templates", labels.library)}
+      {/* Shows the old library where entries have not been moved yet. */}
+      {tab("library", "/messages/memory", labels.library)}
     </nav>
   );
 }

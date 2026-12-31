@@ -2035,6 +2035,7 @@ export function OrderDetailModal({
                 // over to the next.
                 key={currentOrder.id}
                 orderId={currentOrder.id}
+                vehicleId={currentOrder.vehicleId}
                 locale={locale}
                 readOnly={readOnly}
                 refreshKey={[

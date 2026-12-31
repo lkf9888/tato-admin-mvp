@@ -35,7 +35,7 @@ function copy(locale: Locale) {
         name: "名称",
         namePlaceholder: "例如：取车说明",
         template: "模板",
-        noTemplates: "先在「消息模板」里建一个模板。",
+        noTemplates: "还没有可用的模板，先去添加一条。",
         when: "什么时候",
         hours: "小时",
         trigger: {
@@ -75,7 +75,7 @@ function copy(locale: Locale) {
         name: "Name",
         namePlaceholder: "e.g. Pickup instructions",
         template: "Template",
-        noTemplates: "Create a message template first.",
+        noTemplates: "No templates to use yet. Add one first.",
         when: "When",
         hours: "hours",
         trigger: {

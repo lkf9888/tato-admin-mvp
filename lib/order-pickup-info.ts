@@ -5,6 +5,8 @@ import { createHash } from "crypto";
 import { OrderStatus } from "@prisma/client";
 import { z } from "zod";
 
+import { fitsTrip } from "@/lib/message-knowledge";
+import { findKnowledge, loadLibrary, maySend } from "@/lib/message-knowledge-server";
 import { renderTemplate } from "@/lib/message-placeholders";
 import { logActivity } from "@/lib/orders";
 import { prisma } from "@/lib/prisma";
@@ -63,12 +65,12 @@ function findPickupOrder(workspaceId: string, orderId: string, vehicleIds?: stri
   });
 }
 
-async function loadTemplate(workspaceId: string, templateId: string | null | undefined) {
+/** The chosen template, while it is still one this trip may use: a car
+ *  swapped or an address moved since can make it another car's directions. */
+async function loadTemplate(order: PickupOrder, templateId: string | null | undefined) {
   if (!templateId) return null;
-  return prisma.messageTemplate.findFirst({
-    where: { id: templateId, workspaceId, kind: "reply" },
-    select: { id: true, label: true, content: true },
-  });
+  const { reader, entries: [entry] } = await findKnowledge(order.workspaceId!, [templateId]);
+  return entry?.kind === "reply" && maySend(reader, entry, order) ? entry : null;
 }
 
 /** Fill the template from the trip, with this trip's code. */
@@ -119,7 +121,7 @@ const LEFTOVER = /\{\{[^{}]*\}\}/g;
 
 async function stateFor(order: PickupOrder): Promise<PickupInfoState> {
   const info = order.pickupInfo;
-  const template = await loadTemplate(order.workspaceId!, info?.templateId);
+  const template = await loadTemplate(order, info?.templateId);
   const rendered = template ? renderFor(order, template.content, info?.lockboxCode ?? null) : null;
   const message = rendered?.text ?? null;
   const missing = rendered?.missing ?? [];
@@ -152,23 +154,18 @@ async function stateFor(order: PickupOrder): Promise<PickupInfoState> {
 }
 
 /** The templates a pickup message can be made from: whole replies that
- *  apply to this car or the whole fleet. */
-export async function listPickupTemplates(workspaceId: string, vehicleId: string | null) {
-  const rows = await prisma.messageTemplate.findMany({
-    where: { workspaceId, kind: "reply" },
-    select: { id: true, label: true, content: true, vehicleId: true, vehicleIds: true },
-    orderBy: { label: "asc" },
-  });
-  return rows
-    .filter((row) => {
-      let ids: string[] | null = null;
-      try {
-        ids = row.vehicleIds ? (JSON.parse(row.vehicleIds) as string[]) : row.vehicleId ? [row.vehicleId] : null;
-      } catch {
-        ids = null;
-      }
-      return !ids || (vehicleId != null && ids.includes(vehicleId));
-    })
+ *  apply to this trip's car and addresses. */
+export async function listPickupTemplates(
+  workspaceId: string,
+  trip: { vehicleId: string | null; pickupLocation: string | null; returnLocation: string | null },
+) {
+  const { reader, entries } = await loadLibrary(workspaceId);
+  // The old library goes by the car alone, as it did.
+  const suits = (entry: (typeof entries)[number]) =>
+    reader === "memory" ? fitsTrip(entry, trip) : !entry.vehicleIds || (trip.vehicleId !== null && entry.vehicleIds.includes(trip.vehicleId));
+  return entries
+    .filter((entry) => entry.kind === "reply" && suits(entry))
+    .sort((a, b) => a.label.localeCompare(b.label))
     .map((row) => ({
       id: row.id,
       label: row.label,
@@ -225,7 +222,7 @@ export async function saveOrderPickupInfo(input: {
 }): Promise<SavePickupResult> {
   const order = await findPickupOrder(input.workspaceId, input.orderId, input.vehicleIds);
   if (!order) return { ok: false, error: "NOT_FOUND" };
-  if (input.data.ready === undefined && input.data.templateId && !(await loadTemplate(input.workspaceId, input.data.templateId))) {
+  if (input.data.ready === undefined && input.data.templateId && !(await loadTemplate(order, input.data.templateId))) {
     return { ok: false, error: "TEMPLATE_NOT_FOUND" };
   }
 

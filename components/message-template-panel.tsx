@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { X } from "lucide-react";
 
 import { getMessages, type Locale } from "@/lib/i18n";
-import { isExpired, entryLocationMatches, matchScore, type KnowledgeEntry, type TripStage } from "@/lib/message-knowledge";
+import { fitsTrip, isExpired, matchScore, notYetValid, type KnowledgeEntry, type TripStage } from "@/lib/message-knowledge";
 import { renderTemplate, templateAlreadySent, type PlaceholderContext } from "@/lib/message-placeholders";
 import { SEARCH_FIELD_PROPS } from "@/lib/search-field-props";
 
@@ -47,10 +47,8 @@ export type MessageTemplateContext = {
 export function suggestTemplates(entries: KnowledgeEntry[], context: MessageTemplateContext) {
   const fits = (entry: KnowledgeEntry) =>
     entry.kind !== "rule" &&
-    !isExpired(entry) &&
-    (!entry.vehicleIds || (context.vehicleId !== null && entry.vehicleIds.includes(context.vehicleId))) &&
-    (!entry.stages || (context.stage !== null && entry.stages.includes(context.stage))) &&
-    entryLocationMatches(entry, context);
+    fitsTrip(entry, context) &&
+    (!entry.stages || (context.stage !== null && entry.stages.includes(context.stage)));
   return entries
     .filter(fits)
     .map((entry) => ({
@@ -75,6 +73,7 @@ export function MessageTemplatePanel({
   locale,
   entries,
   vehicleLabels,
+  onMemory,
   context,
   onInsert,
   onClose,
@@ -82,6 +81,7 @@ export function MessageTemplatePanel({
   locale: Locale;
   entries: KnowledgeEntry[];
   vehicleLabels: Record<string, string>;
+  onMemory: boolean;
   context: MessageTemplateContext;
   onInsert: (text: string) => void;
   onClose: () => void;
@@ -93,7 +93,17 @@ export function MessageTemplatePanel({
 
   const suggested = useMemo(() => suggestTemplates(entries, context), [entries, context]);
   const suggestedIds = new Set(suggested.map((item) => item.entry.id));
-  const others = entries.filter((entry) => entry.kind !== "rule" && !suggestedIds.has(entry.id));
+  // The rest are for a person to choose from: another moment, another
+  // place, or a car nobody has matched yet. Never another car's words.
+  const others = entries.filter(
+    (entry) =>
+      entry.kind !== "rule" &&
+      entry.audience !== "internal" &&
+      !notYetValid(entry) &&
+      !isExpired(entry) &&
+      !(context.vehicleId && entry.vehicleIds && !entry.vehicleIds.includes(context.vehicleId)) &&
+      !suggestedIds.has(entry.id),
+  );
   const matches = (entry: KnowledgeEntry) =>
     !query || [entry.label, entry.content, ...entry.triggers].join("\n").toLowerCase().includes(query);
 
@@ -176,8 +186,8 @@ export function MessageTemplatePanel({
           ) : null}
         </div>
         <div className="border-t border-[var(--line)] px-4 py-2.5 text-right">
-          <Link href="/messages/ai-templates" className="text-[12px] font-semibold text-[var(--brand)] underline underline-offset-2">
-            {page.tabLibrary} →
+          <Link href="/messages/memory" className="text-[12px] font-semibold text-[var(--brand)] underline underline-offset-2">
+            {onMemory ? getMessages(locale).memoryPage.title : page.tabLibrary} →
           </Link>
         </div>
       </div>

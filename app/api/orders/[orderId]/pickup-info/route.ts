@@ -29,7 +29,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
   const { workspace, vehicleIds } = await requireAccessContext();
   const found = await getOrderPickupInfo(workspace.id, orderId, vehicleIds);
   if (!found) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
-  const templates = await listPickupTemplates(workspace.id, found.order.vehicleId);
+  const templates = await listPickupTemplates(workspace.id, found.order);
   return NextResponse.json({ info: serialize(found.state), templates });
 }
 

@@ -58,6 +58,10 @@ jobs:
         run: npm run check:help
       - name: Guest reply regressions
         run: npm test
+        env:
+          # This database is empty and thrown away: tests/memory-migrate.test.ts
+          # may write to it.
+          MEMORY_TEST_DB: "1"
       - name: Type check
         run: npx tsc --noEmit
       - name: Production build

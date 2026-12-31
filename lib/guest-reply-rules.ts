@@ -17,21 +17,31 @@ export const REPLY_RULES = [
   "Output only the message text -- no preamble, no quotes, no explanation.",
 ].join("\n");
 
+/**
+ * A code written after a word for one: any Chinese "…码" (but not 号码, 编码,
+ * 故障码 or 优惠码), "code" (but not a postal or a fault code), "combo",
+ * "lockbox" or "PIN"; then digits, together or set apart ("44-71"), or a word
+ * with a digit in it. Wide on purpose: what is masked by mistake comes back,
+ * a code that slips through does not. The gaps are bounded: open-ended ones
+ * side by side take minutes on a text with thousands of spaces.
+ */
 export const ACCESS_CODE =
-  /((?:\bpin|\b(?:lockbox|key|access|door|pickup|pick-up|security)\s*code|密码)\s*(?:(?:is|为|是)\s*)?[:：]?\s*)(?=[a-z0-9]*\d)[a-z0-9]{3,12}\b/gi;
+  /((?:(?<![号號编編障惠扣]|故障代)[码碼]|(?<!\b(?:postal|zip|area|promo|country|discount|coupon|error|fault|trouble|engine|qr)\s)\bcode|\bcombo(?:\s{0,9}lock)?|\bcombination|\blockbox|\bpin)\s{0,9}(?:is|=|为|是)?\s{0,9}[:：#]?\s{0,9})(?:\d(?:[ ._/–—-]{0,3}\d){2,11}|(?=[a-z0-9]*\d)[a-z0-9]{3,12})(?![a-z0-9])/gi;
 
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** The given codes as whole words, longest first; null when there are none
- *  long enough to be told apart from ordinary numbers. */
+/** The given codes as whole words, however their characters are spaced,
+ *  longest first; null when there are none long enough to be told apart
+ *  from ordinary numbers. */
 export function knownCodesPattern(codes: string[]) {
-  const usable = [...new Set(codes.map((code) => code.trim()).filter((code) => code.length >= 3))].sort(
+  const usable = [...new Set(codes.map((code) => code.replace(/[\s._/–—-]+/g, "")).filter((code) => code.length >= 3))].sort(
     (a, b) => b.length - a.length,
   );
   if (usable.length === 0) return null;
-  return new RegExp(`(?<![A-Za-z0-9])(?:${usable.map(escapeRegExp).join("|")})(?![A-Za-z0-9])`, "g");
+  const spaced = usable.map((code) => [...code].map(escapeRegExp).join("[ ._/–—-]{0,3}"));
+  return new RegExp(`(?<![A-Za-z0-9])(?:${spaced.join("|")})(?![A-Za-z0-9])`, "gi");
 }
 
 /**

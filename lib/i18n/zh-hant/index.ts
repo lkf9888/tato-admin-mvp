@@ -19,6 +19,7 @@ export * from "./investment-ranking";
 export * from "./invoices";
 export * from "./labels";
 export * from "./legal";
+export * from "./memory";
 export * from "./order-detail";
 export * from "./orders";
 export * from "./rental-estimate";

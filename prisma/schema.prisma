@@ -213,6 +213,12 @@ model Workspace {
   assistantThreads              AssistantThread[]
   assistantAlerts               AssistantAlert[]
   messageTemplates              MessageTemplate[]
+  memories                      Memory[]
+  vehicleGroups                 VehicleGroup[]
+  memorySetting                 MemorySetting?
+  autoReplySetting              AutoReplySetting?
+  autoReplyRuns                 AutoReplyRun[]
+  memoryGaps                    MemoryGap[]
   calendarNotes                 CalendarNote[]
   calendarFeeds                 CalendarFeed[]
   orderPayments                 OrderPayment[]
@@ -383,6 +389,8 @@ model Vehicle {
   directBookingDocuments       DirectBookingDocument[]
   cleaningFeeRules             VehicleCleaningFeeRule[]
   messageTemplates             MessageTemplate[]
+  memories                     MemoryVehicle[]
+  groups                       VehicleGroupMember[]
   calendarNotes                CalendarNote[]
   calendarFeeds                CalendarFeed[]
   priceOverrides               VehiclePriceOverride[]
@@ -1919,6 +1927,237 @@ model MessageTemplate {
 
   @@index([workspaceId, createdAt])
   @@index([vehicleId])
+}
+
+/// One thing the AI and the staff know about this business: a fact, a
+/// rule, a settled answer, a message sent word for word. Replaces
+/// MessageTemplate, AssistantMemory and VehicleReplyKnowledge
+/// (lib/memory.ts has the rules, lib/memory-server.ts the writes).
+///
+/// What an entry covers is always stated: `scope` says fleet, group or
+/// vehicles, and an entry whose cars or group are gone covers nothing.
+/// It never falls back to the whole fleet, which is why the relations
+/// below cascade and none of them is SetNull.
+model Memory {
+  workspaceId  String
+  id           String           @id @default(cuid())
+  /// fleet | group | vehicles
+  scope        String
+  groupId      String?
+  /// reply | fact | rule | message (sent word for word) | lesson
+  kind         String
+  /// active | pending. No AI reads a pending entry.
+  status       String           @default("active")
+  title        String
+  content      String
+  /// How guests ask for this, one phrasing per item.
+  triggers     String[]         @default([])
+  /// before_pickup | during | after_return; empty is any time.
+  stages       String[]         @default([])
+  /// Words the pickup or return address must contain; empty is anywhere.
+  locations    String[]         @default([])
+  /// pickup | return | either; null means both addresses must match.
+  locationRole String?
+  validFrom    DateTime?
+  validUntil   DateTime?
+  /// all | internal. Internal entries are never given to an AI that is
+  /// writing to a guest.
+  audience     String           @default("all")
+  aiEnabled    Boolean          @default(true)
+  /// Money, cancelling, insurance, safety: no narrower entry replaces
+  /// it, and changing it needs the owner's words.
+  locked       Boolean          @default(false)
+  /// The wider entry this one stands in for, where both would apply.
+  overridesId  String?
+  /// Why this is believed: which replies or records it came from.
+  basis        String?
+  /// owner | system | history | agent | migrated
+  source       String
+  writer       String?
+  /// For a pending entry that asks to change another: update | delete.
+  proposal     String?
+  targetId     String?
+  /// The version of that entry the proposal was written against.
+  targetVersion Int?
+  version      Int              @default(1)
+  /// The old table that holds this entry's copy, for going back to the
+  /// old reader. Null when the old table cannot express it.
+  legacyTable  String?
+  deletedAt    DateTime?
+  deletedBy    String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  workspace    Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// With the workspace, so an entry cannot name another workspace's group.
+  group        VehicleGroup?    @relation(fields: [groupId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  vehicles     MemoryVehicle[]
+  revisions    MemoryRevision[]
+
+  @@index([workspaceId, status, deletedAt])
+  @@index([groupId])
+}
+
+model MemoryVehicle {
+  memoryId  String
+  vehicleId String
+  memory    Memory  @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  vehicle   Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@id([memoryId, vehicleId])
+  @@index([vehicleId])
+}
+
+/// Every version of an entry, whole, with who made it and the owner's
+/// words when the change needed them.
+model MemoryRevision {
+  id          String   @id @default(cuid())
+  workspaceId String
+  memoryId    String
+  version     Int
+  /// created | migrated | updated | confirmed | deleted | restored
+  action      String
+  /// The entry as it stood after this change.
+  snapshot    Json
+  actor       String
+  ownerSaid   String?
+  createdAt   DateTime @default(now())
+  memory      Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@unique([memoryId, version])
+  @@index([workspaceId, createdAt])
+}
+
+/// Cars that share memory: picked by hand, or every car of one brand and
+/// model (and years), or both. The rule is read live, so a car bought
+/// later joins its model's group.
+model VehicleGroup {
+  workspaceId String
+  id          String               @id @default(cuid())
+  name        String
+  brand       String?
+  model       String?
+  yearFrom    Int?
+  yearTo      Int?
+  createdBy   String?
+  archivedAt  DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  workspace   Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members     VehicleGroupMember[]
+  memories    Memory[]
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId])
+}
+
+model VehicleGroupMember {
+  groupId   String
+  vehicleId String
+  group     VehicleGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  vehicle   Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, vehicleId])
+  @@index([vehicleId])
+}
+
+/// Which store this workspace's library is read from. No row is legacy.
+model MemorySetting {
+  workspaceId  String    @id
+  /// legacy | memory
+  reader       String    @default("legacy")
+  /// While true, a change to a memory is also written to the old table,
+  /// so switching the reader back loses nothing the old table can hold.
+  mirrorLegacy Boolean   @default(true)
+  switchedAt   DateTime?
+  switchedBy   String?
+  /// When an agent last called /api/agent/message-templates, and which: it
+  /// goes once nobody has for two weeks.
+  oldApiUsedAt DateTime?
+  oldApiUsedBy String?
+  updatedAt    DateTime  @updatedAt
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// Whether the AI writes answers to guests' messages for staff to send.
+/// There is no "on": nothing goes to a guest that a person did not send.
+model AutoReplySetting {
+  workspaceId String    @id
+  /// off | draft (the AI writes, staff send)
+  mode        String    @default("off")
+  /// When it was turned on. Older messages get a draft when staff open them.
+  since       DateTime?
+  updatedBy   String?
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// What the AI made of one turn of a guest's: everything they wrote before
+/// it was answered. The guest's words are not kept here, only where they are.
+model AutoReplyRun {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  /// live (new messages, as they come) | replay (past ones)
+  batch         String
+  /// Of the turn's last message: InboundEmail when live, else
+  /// TuroConversationMessage. One run per turn, whoever asks.
+  turnId        String
+  /// Every message of the turn, and the first of staff's answer to it.
+  messageIds    String[]
+  answerId      String?
+  reservationId String?
+  vehicleId     String?
+  askedAt       DateTime
+  /// would_send | handoff | no_reply
+  outcome       String
+  /// Why a person has to answer. See lib/auto-reply-rules.
+  reasons       String[]
+  topic         String?
+  draft         String?
+  /// The memories it was written from: [{ id, version, title }]
+  sources       Json      @default("[]")
+  /// What a check or the second reading objected to.
+  problem       String?
+  /// The subject memory had nothing on. See MemoryGap.
+  missing       String?
+  /// Beside what staff answered: same | differs | contradicts
+  compared      String?
+  comparedNote  String?
+  /// The owner's word on it: ok | minor | severe
+  verdict       String?
+  verdictBy     String?
+  verdictAt     DateTime?
+  /// Staff took the draft to Turo: as_is | edited
+  used          String?
+  usedBy        String?
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, batch, turnId])
+  @@index([workspaceId, batch, askedAt])
+}
+
+/// Something guests ask that memory does not answer. The subject only,
+/// never a guest's words.
+model MemoryGap {
+  id          String    @id @default(cuid())
+  workspaceId String
+  subject     String
+  /// Cars it was asked about, and the turns that asked: one read twice
+  /// counts once.
+  vehicleIds  String[]
+  turnIds     String[]
+  /// "<day> <trip>", one for each time it was asked: the same guest on the
+  /// same day has asked once, however often the message is tried.
+  occasions   String[]
+  firstAt     DateTime
+  lastAt      DateTime
+  /// Set when the owner wrote the answer, or said it needs none.
+  closedAt    DateTime?
+  closedBy    String?
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, subject])
 }
 
 /// A staff member's walk around one car, at one end of one trip.

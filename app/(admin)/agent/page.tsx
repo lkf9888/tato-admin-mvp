@@ -1,5 +1,7 @@
+import { userRole } from "@/lib/access";
 import { requireCurrentAdminContext } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n-server";
+import { libraryReader } from "@/lib/memory-server";
 import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/stripe";
 import { AgentSetupPanel } from "@/components/agent-setup-panel";
@@ -13,11 +15,12 @@ import { AgentSetupPanel } from "@/components/agent-setup-panel";
  * the same conversations through POST /api/agent/messages.
  */
 export default async function AgentPage() {
-  const [{ messages }, { workspace }] = await Promise.all([
+  const [{ messages }, { user, workspace }] = await Promise.all([
     getI18n(),
     requireCurrentAdminContext(),
   ]);
 
+  const onMemory = (await libraryReader(workspace.id)) === "memory";
   const tokens = await prisma.agentToken.findMany({
     where: { workspaceId: workspace.id },
     orderBy: { createdAt: "desc" },
@@ -35,6 +38,8 @@ export default async function AgentPage() {
   return (
     <AgentSetupPanel
       appUrl={getAppUrl()}
+      onMemory={onMemory}
+      isOwner={userRole(user) === "OWNER"}
       tokens={tokens.map((token) => ({
         ...token,
         lastUsedAt: token.lastUsedAt?.toISOString() ?? null,

@@ -2,6 +2,8 @@ import "server-only";
 
 import { OrderStatus } from "@prisma/client";
 
+import { maskTripText } from "@/lib/memory";
+import { findKnowledge, maySend } from "@/lib/message-knowledge-server";
 import { renderTemplate } from "@/lib/message-placeholders";
 import { getOrderPickupInfo } from "@/lib/order-pickup-info";
 import { prisma } from "@/lib/prisma";
@@ -95,11 +97,8 @@ export async function saveMessageRule(workspaceId: string, input: RuleInput) {
   if (!(RULE_TRIGGERS as readonly string[]).includes(input.trigger)) return { ok: false as const, error: "BAD_TRIGGER" };
   if (!(RULE_SOURCES as readonly string[]).includes(input.source)) return { ok: false as const, error: "BAD_SOURCE" };
   const offsetHours = Math.max(0, Math.min(MAX_OFFSET_HOURS, Math.round(input.offsetHours)));
-  const template = await prisma.messageTemplate.findFirst({
-    where: { id: input.templateId, workspaceId },
-    select: { id: true },
-  });
-  if (!template) return { ok: false as const, error: "TEMPLATE_NOT_FOUND" };
+  const { reader, entries: [template] } = await findKnowledge(workspaceId, [input.templateId]);
+  if (!template || (reader === "memory" && (template.kind !== "reply" || template.audience === "internal"))) return { ok: false as const, error: "TEMPLATE_NOT_FOUND" };
 
   const data = {
     name,
@@ -159,6 +158,15 @@ export type DueMessage = {
   autoEmail: boolean;
 };
 
+const tripCodes = { vehicle: { select: { pickupPassword: true } }, pickupInfo: { select: { lockboxCode: true } } } as const;
+
+/** What went out, for the record: the message without the trip's codes,
+ *  which outlive the trip in a log and are of no use in one. */
+const sentText = (
+  text: string | null | undefined,
+  order: { vehicle: { pickupPassword: string | null }; pickupInfo: { lockboxCode: string | null } | null },
+) => maskTripText(text?.slice(0, 4000), [order.vehicle.pickupPassword, order.pickupInfo?.lockboxCode]);
+
 /**
  * Messages due now (or within the hour) and not yet sent or skipped,
  * oldest first. Trips that were cancelled or deleted drop out, and so
@@ -168,11 +176,8 @@ export async function listDueMessages(workspaceId: string, now = new Date()): Pr
   const rules = (await listMessageRules(workspaceId)).filter((rule) => rule.enabled);
   if (rules.length === 0) return [];
 
-  const templates = await prisma.messageTemplate.findMany({
-    where: { workspaceId, id: { in: rules.map((rule) => rule.templateId) } },
-    select: { id: true, content: true },
-  });
-  const templateById = new Map(templates.map((template) => [template.id, template.content]));
+  const { reader, entries: templates } = await findKnowledge(workspaceId, rules.map((rule) => rule.templateId));
+  const templateById = new Map(templates.map((template) => [template.id, template]));
 
   const span = (MAX_OFFSET_HOURS + MISSED_GRACE_HOURS) * 3_600_000;
   const orders = await prisma.order.findMany({
@@ -198,6 +203,9 @@ export async function listDueMessages(workspaceId: string, now = new Date()): Pr
       returnDatetime: true,
       pickupLocation: true,
       returnLocation: true,
+      pickupSpot: true,
+      returnSpot: true,
+      handoverNote: true,
       vehicleId: true,
       vehicle: { select: { brand: true, model: true, year: true, plateNumber: true, pickupPassword: true } },
       pickupInfo: { select: { lockboxCode: true } },
@@ -223,12 +231,15 @@ export async function listDueMessages(workspaceId: string, now = new Date()): Pr
 
   const due: DueMessage[] = [];
   for (const rule of rules) {
-    const content = templateById.get(rule.templateId);
-    if (!content) continue;
+    const template = templateById.get(rule.templateId);
+    if (!template) continue;
     for (const order of orders) {
       if (rule.source !== "all" && rule.source !== order.source) continue;
       if (rule.vehicleIds && !rule.vehicleIds.includes(order.vehicleId)) continue;
       if (handled.has(`${rule.id}:${order.id}`)) continue;
+      // A rule for the whole fleet does not make one car's instructions,
+      // or one address's, true of another.
+      if (!maySend(reader, template, { ...order, now })) continue;
       const at = dueAt(rule, order);
       if (at.getTime() > now.getTime() + DUE_AHEAD_HOURS * 3_600_000) continue;
       if (at.getTime() < now.getTime() - MISSED_GRACE_HOURS * 3_600_000) continue;
@@ -237,7 +248,7 @@ export async function listDueMessages(workspaceId: string, now = new Date()): Pr
       if (rule.trigger === "before_pickup" && order.pickupDatetime < now) continue;
       if (rule.trigger === "before_return" && order.returnDatetime < now) continue;
 
-      const { text, missing } = renderTemplate(content, {
+      const { text, missing } = renderTemplate(template.content, {
         guest: order.renterName,
         car: `${order.vehicle.brand} ${order.vehicle.model} ${order.vehicle.year}`,
         plate: order.vehicle.plateNumber,
@@ -246,9 +257,12 @@ export async function listDueMessages(workspaceId: string, now = new Date()): Pr
         pickupLocation: order.pickupLocation,
         returnLocation: order.returnLocation,
         reservation: order.externalOrderId,
-        // This trip's own lockbox code wins over the car's standing one:
-        // the code changes every trip.
-        pickupCode: readyCodes.get(order.id) || order.vehicle.pickupPassword,
+        // A trip with its own lockbox code gets that one or none: until
+        // staff have confirmed it, the car's standing code is an old one.
+        pickupCode: order.pickupInfo?.lockboxCode ? readyCodes.get(order.id) : order.vehicle.pickupPassword,
+        pickupSpot: order.pickupSpot,
+        returnSpot: order.returnSpot,
+        handoverNote: order.handoverNote,
       });
       due.push({
         ruleId: rule.id,
@@ -278,9 +292,10 @@ export async function recordRuleSend(input: {
 }) {
   const [rule, order] = await Promise.all([
     prisma.messageRule.findFirst({ where: { id: input.ruleId, workspaceId: input.workspaceId }, select: { id: true } }),
-    prisma.order.findFirst({ where: { id: input.orderId, workspaceId: input.workspaceId }, select: { id: true } }),
+    prisma.order.findFirst({ where: { id: input.orderId, workspaceId: input.workspaceId }, select: { id: true, ...tripCodes } }),
   ]);
   if (!rule || !order) return { ok: false as const, error: "NOT_FOUND" };
+  const text = sentText(input.text, order);
   await prisma.messageRuleSend.upsert({
     where: { ruleId_orderId: { ruleId: rule.id, orderId: order.id } },
     create: {
@@ -288,10 +303,10 @@ export async function recordRuleSend(input: {
       ruleId: rule.id,
       orderId: order.id,
       status: input.status,
-      text: input.text?.slice(0, 4000) ?? null,
+      text,
       actor: input.actor ?? null,
     },
-    update: { status: input.status, text: input.text?.slice(0, 4000) ?? null, actor: input.actor ?? null },
+    update: { status: input.status, text, actor: input.actor ?? null },
   });
   return { ok: true as const };
 }
@@ -309,6 +324,8 @@ export async function claimRuleSend(input: {
   text: string;
   actor: string;
 }) {
+  const order = await prisma.order.findFirst({ where: { id: input.orderId, workspaceId: input.workspaceId }, select: tripCodes });
+  if (!order) return false;
   try {
     await prisma.messageRuleSend.create({
       data: {
@@ -316,7 +333,7 @@ export async function claimRuleSend(input: {
         ruleId: input.ruleId,
         orderId: input.orderId,
         status: "sent",
-        text: input.text.slice(0, 4000),
+        text: sentText(input.text, order),
         actor: input.actor,
       },
     });

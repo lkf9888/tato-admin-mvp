@@ -206,7 +206,7 @@ export const orderDetailMessages = {
         template: "訊息模板",
         chooseTemplate: "選擇模板…",
         usesCode: "含密碼",
-        noTemplates: "還沒有訊息模板。先在訊息庫里加一條回覆，寫上 {{pickup_spot}}、{{handover_note}} 和 {{pickup_code}}。",
+        noTemplates: "還沒有可用的內容。先在「記憶」里加一條，寫上 {{pickup_spot}}、{{handover_note}} 和 {{pickup_code}}。",
         code: "這一單的鎖盒密碼",
         codePlaceholder: "每單都換",
         show: "顯示",

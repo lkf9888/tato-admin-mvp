@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.106.0 - 2026-12-31
+
+### Memory and AI drafts, both still switched off
+
+Kevin, 12-31: 「批准第 1 段」 (this deploy only). Replies keep coming from the message library, and nothing is drafted or sent, until a workspace is moved over and drafts are turned on; each is a separate step with its own approval.
+
+**Memory** will replace the message library, the assistant's notes and each car's notes with one list. An entry says which cars, addresses, trip stages and dates it is true of, whether it is wording for guests or a rule for the AI, and where it came from; it keeps every version. Agents only suggest, unless the owner's words come with the request. An entry that tells a door code or a guest's phone number is refused.
+- `scripts/memory-migrate.ts` moves one workspace: `plan`, `apply`, `compare`, `switch`, `rollback`. The switch compares both stores over every car, stage and recent address, and does nothing if they differ. Edits made on Memory are copied to the old tables, so going back loses none the old library can hold.
+- Two migrations, new tables only. A workspace registered from now on starts on Memory.
+
+**AI drafts**: once on, opening a conversation that waits for an answer shows a draft in the reply box, for staff to read, change and send in Turo. TATO sends nothing, and the database refuses any mode but off and draft. Money, changes to a trip, trouble with the car, complaints, access codes and anybody trying to steer the AI go to a person, with the reason shown. Codes and phone numbers are taken out before the model reads anything. A workflow writes drafts every 15 minutes for workspaces that have them on, so until then it does nothing.
+
+**What changes with this version**
+- A scheduled message whose trip has its own lockbox code that nobody has confirmed is shown as missing the code, instead of using the car's standing one.
+- Door codes are left out of the record of sent messages and of the activity log's old wording.
+- A template whose stored car or address list cannot be read applies to nothing, not to everything.
+- Guest messages from co-hosted cars no longer start with a line of Turo's own header (sync).
+
+Reviewed by Codex once: 25 of its 30 findings fixed, 5 answered. Tests write to the throwaway database in CI (`MEMORY_TEST_DB`).
+
 ## v1.105.4 - 2026-12-27
 
 Coming in from chebot works again. After chebot sent people back, TATO redirected them to `https://0.0.0.0:8080/...` and Chrome refused the page: the exchange route built its redirects from `request.url`, which behind Railway's proxy is the container's own address. The three redirects now send a relative `Location`, which the browser resolves against the address it actually used; cookies are set as before. The middleware redirects already came out relative and are unchanged. Kevin: 「提交上线」.

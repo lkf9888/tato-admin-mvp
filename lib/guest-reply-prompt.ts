@@ -84,9 +84,7 @@ export async function loadReplyContext(input: {
     recorded.map(message => ({ body: message.body, outbound: message.direction === "outbound", at: message.sentAt.toISOString() })),
     guestEmails.map(email => ({ body: email.guestText ?? email.bodyText, outbound: false, at: email.receivedAt.toISOString() })),
   );
-  const transcript = messages
-    .map(message => `[${message.at.slice(0, 16).replace("T", " ")} UTC] ${message.outbound ? "Host" : "Guest"}: ${message.body.slice(0, 1200)}`)
-    .join("\n");
+  const transcript = transcriptText(messages);
   const lastGuestText = clean(latest.guestText ?? latest.bodyText).slice(0, 1200);
   const questionContext = [...guestEmails.slice(0, 3)].reverse()
     .map((email) => clean(email.guestText ?? email.bodyText).slice(0, 600)).join("\n");
@@ -116,26 +114,7 @@ export async function loadReplyContext(input: {
       : Promise.resolve([]),
   ]);
 
-  const facts = [
-    `Guest: ${input.guestName}`,
-    vehicle ? `Vehicle: ${vehicle.year} ${vehicle.brand} ${vehicle.model} (${vehicle.plateNumber})` : "Vehicle: not identified -- do not name one.",
-    order
-      ? `Trip (Vancouver time): ${order.pickupDatetime.toLocaleString("en-CA", { timeZone: "America/Vancouver" })} → ${order.returnDatetime.toLocaleString("en-CA", { timeZone: "America/Vancouver" })}`
-      : "No matching trip on file -- do not state any dates.",
-    `Confirmed pickup: ${order?.pickupLocation || "unknown -- do not substitute the return address"}`,
-    `Confirmed return: ${order?.returnLocation || "unknown -- do not substitute the pickup address"}`,
-    // Recorded per trip by staff when they park the car (see
-    // lib/order-handover). The answer to "where is the car?" -- the most
-    // asked question in the history -- which the library cannot hold.
-    order?.pickupSpot ? `Pickup spot for this trip (exact, recorded by staff): ${order.pickupSpot}` : "",
-    order?.returnSpot
-      ? `Return spot for this trip: ${order.returnSpot} (the agreed spot until the car is back; after that, where it was actually left)`
-      : "",
-    order?.handoverNote ? `Handover note for this trip (how to find the car and get in): ${order.handoverNote}` : "",
-    carNotes ? `Car notes from the host:\n${carNotes}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const facts = tripFacts({ guestName: input.guestName, vehicle, order, carNotes });
 
   return {
     /** This trip's and this car's access codes: never shown to the model. */
@@ -153,6 +132,51 @@ export async function loadReplyContext(input: {
     focus: lastGuestText,
   };
 }
+
+/** What is on file for the trip, one fact a line. */
+export function tripFacts(input: {
+  guestName: string;
+  vehicle: { plateNumber: string; brand: string; model: string; year: number } | null;
+  order: {
+    pickupDatetime: Date;
+    returnDatetime: Date;
+    pickupLocation: string | null;
+    returnLocation: string | null;
+    pickupSpot: string | null;
+    returnSpot: string | null;
+    handoverNote: string | null;
+  } | null;
+  carNotes?: string | null;
+}) {
+  // One line a fact: what is typed under one cannot pass for another.
+  const line = (words: string) => words.replace(/\s*\n\s*/g, "; ").trim();
+  return [
+    `Guest: ${input.guestName}`,
+    input.vehicle ? `Vehicle: ${input.vehicle.year} ${input.vehicle.brand} ${input.vehicle.model} (${input.vehicle.plateNumber})` : "Vehicle: not identified -- do not name one.",
+    input.order
+      ? `Trip (Vancouver time): ${input.order.pickupDatetime.toLocaleString("en-CA", { timeZone: "America/Vancouver" })} → ${input.order.returnDatetime.toLocaleString("en-CA", { timeZone: "America/Vancouver" })}`
+      : "No matching trip on file -- do not state any dates.",
+    `Confirmed pickup: ${line(input.order?.pickupLocation ?? "") || "unknown -- do not substitute the return address"}`,
+    `Confirmed return: ${line(input.order?.returnLocation ?? "") || "unknown -- do not substitute the pickup address"}`,
+    // Recorded per trip by staff when they park the car (see
+    // lib/order-handover). The answer to "where is the car?" -- the most
+    // asked question in the history -- which the library cannot hold.
+    input.order?.pickupSpot ? `Pickup spot for this trip (exact, recorded by staff): ${line(input.order.pickupSpot)}` : "",
+    input.order?.returnSpot
+      ? `Return spot for this trip: ${line(input.order.returnSpot)} (the agreed spot until the car is back; after that, where it was actually left)`
+      : "",
+    input.order?.handoverNote ? `Handover note for this trip (how to find the car and get in): ${line(input.order.handoverNote)}` : "",
+    input.carNotes ? `Car notes from the host:\n${input.carNotes}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** A conversation as the model reads it, oldest first. */
+export const transcriptText = (messages: Array<{ at: string; outbound: boolean; body: string }>) =>
+  messages
+    .map((message) => `[${message.at.slice(0, 16).replace("T", " ")} UTC] ${message.outbound ? "Host" : "Guest"}: ${message.body.slice(0, 1200)}`)
+    .join("\n");
 
 /** The reservation a thread's mail names, when no order is matched yet:
  *  the extractor's reading first, then the body's own id line or link. */

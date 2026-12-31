@@ -18,7 +18,9 @@ import {
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { AiDraftNote, useAiDraft } from "@/components/ai-reply-draft";
 import { MobileIconButton, MobilePageHeader } from "@/components/mobile-chrome";
+import { callMemory, errorText } from "@/components/memory-parts";
 import { MessageRulesPanel } from "@/components/message-rules-panel";
 import {
   MessageTemplatePanel,
@@ -373,6 +375,8 @@ export function GuestMessagesView({
   messageTemplates,
   templateVehicleOptions,
   library,
+  onMemory,
+  draftsOn,
   vehicleLabels,
 }: {
   locale: Locale;
@@ -386,6 +390,10 @@ export function GuestMessagesView({
   templateVehicleOptions: MessageTemplateVehicleOption[];
   /** The AI message library, for the composer's template picker. */
   library: KnowledgeEntry[];
+  /** This workspace's library has moved to memory. */
+  onMemory: boolean;
+  /** The AI writes a draft for each conversation waiting for an answer. */
+  draftsOn: boolean;
   vehicleLabels: Record<string, string>;
 }) {
   const messages = getMessages(locale);
@@ -801,8 +809,9 @@ export function GuestMessagesView({
                 guestName: selected.guestName,
                 vehicleId: selected.vehicleId,
                 emailId: selected.messages[0]?.id ?? null,
-                // What the operator already typed steers the draft.
-                instruction: text ? text.slice(0, 500) : null,
+                // What the operator already typed steers the draft; a
+                // draft the AI put there itself is not theirs.
+                instruction: text && !ai.untouched ? text.slice(0, 500) : null,
               }),
             })
           : await fetch("/api/messages/compose", {
@@ -829,6 +838,7 @@ export function GuestMessagesView({
         return;
       }
       setComposer(fillIn(result));
+      if (mode === "draft") ai.replaced();
       const used = data.libraryUsed?.length ?? 0;
       if (used > 0) setComposeNote(t.libraryUsedNote(used));
     } catch {
@@ -854,6 +864,7 @@ export function GuestMessagesView({
     const text = (composerTexts[selected.key] ?? "").trim();
     if (!text) return;
     void navigator.clipboard.writeText(text).catch(() => null);
+    ai.taken();
     if (turoUrl) {
       window.open(turoUrl, "_blank", "noopener");
       setComposeNote(t.copiedOpening);
@@ -909,6 +920,23 @@ export function GuestMessagesView({
       }
     : null;
 
+  const ai = useAiDraft({
+    on: draftsOn && canDraft && (selected?.openCount ?? 0) > 0,
+    threadKey: selected?.key ?? null,
+    orderId: selected?.orderId ?? null,
+    emailIds: selected?.messages.map((message) => message.id) ?? [],
+    texts: composerTexts,
+    setText: (key, text) => setComposerTexts((current) => ({ ...current, [key]: text })),
+    fillIn,
+  });
+  // The note above the box takes room from the chat. Whoever was at the
+  // newest message stays there.
+  const drafted = ai.shown === null || typeof ai.shown === "string" ? ai.shown : ai.shown.id;
+  useEffect(() => {
+    const pane = threadEnd.current?.parentElement;
+    if (pane && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 160) pane.scrollTop = pane.scrollHeight;
+  }, [drafted]);
+
   const templatesPanel = (
     <>
       {templatesOpen ? (
@@ -917,6 +945,7 @@ export function GuestMessagesView({
             locale={locale}
             entries={library}
             vehicleLabels={vehicleLabels}
+            onMemory={onMemory}
             context={templateContext}
             onInsert={insertTemplate}
             onClose={() => setTemplatesOpen(false)}
@@ -1036,12 +1065,12 @@ export function GuestMessagesView({
         actions={
           <>
             <Link
-              href="/messages/ai-templates"
-              aria-label={t.tabLibrary}
-              title={t.tabLibrary}
+              href="/messages/memory"
+              aria-label={onMemory ? messages.memoryPage.title : t.tabLibrary}
+              title={onMemory ? messages.memoryPage.title : t.tabLibrary}
               className="tap-compact hit-area flex h-9 shrink-0 items-center rounded-lg px-2.5 text-[15px] font-semibold text-[var(--brand)] active:bg-[var(--surface-muted)]"
             >
-              {t.templatesShort}
+              {onMemory ? messages.memoryPage.title : t.templatesShort}
             </Link>
             {/* Notification settings live on the settings page now. */}
             <MobileIconButton label={t.alertsButton} href="/account-settings#notifications">
@@ -1435,7 +1464,17 @@ export function GuestMessagesView({
                         {t.tripOpen}
                       </Link>
                       {selected.vehicleId ? (
-                        <CarNotesEditor key={selected.vehicleId} vehicleId={selected.vehicleId} t={t} />
+                        onMemory ? (
+                          <RememberForCar
+                            key={selected.vehicleId}
+                            vehicleId={selected.vehicleId}
+                            known={library.filter((entry) => entry.vehicleIds?.includes(selected.vehicleId!)).length}
+                            t={messages.memoryPage}
+                            saving={t.carNotesSaving}
+                          />
+                        ) : (
+                          <CarNotesEditor key={selected.vehicleId} vehicleId={selected.vehicleId} t={t} />
+                        )
                       ) : null}
                     </>
                   ) : (
@@ -1543,6 +1582,8 @@ export function GuestMessagesView({
                 </div>
               ) : null}
 
+              <AiDraftNote ai={ai} t={messages.autoReply} disabled={aiBusy !== null} />
+
               {/* One box, four tools and the copy button beneath it, as
                   HostHub has it: nothing crowds the text on a phone. */}
               <div className="flex flex-col rounded-2xl border border-[var(--line-strong)] bg-[var(--surface)] focus-within:border-[var(--brand)]">
@@ -1619,6 +1660,88 @@ export function GuestMessagesView({
       </div>
       {templatesPanel}
     </>
+  );
+}
+
+/**
+ * One fact about this car, remembered where it comes up: beside a
+ * conversation about it. It takes effect at once -- the owner wrote it --
+ * and can be changed on the memory page.
+ */
+function RememberForCar({
+  vehicleId,
+  known,
+  t,
+  saving,
+}: {
+  vehicleId: string;
+  known: number;
+  t: ReturnType<typeof getMessages>["memoryPage"];
+  saving: string;
+}) {
+  const router = useRouter();
+  const [content, setContent] = useState("");
+  const [state, setState] = useState<"idle" | "busy" | "saved">("idle");
+  const [error, setError] = useState("");
+
+  async function remember(event: React.FormEvent) {
+    event.preventDefault();
+    const text = content.trim();
+    if (!text || state === "busy") return;
+    setState("busy");
+    setError("");
+    const result = await callMemory("/api/messages/memory", {
+      method: "POST",
+      body: { fields: { scope: "vehicles", vehicleIds: [vehicleId], kind: "fact", title: text.split("\n")[0].slice(0, 40), content: text } },
+    });
+    if ("error" in result) {
+      setError(errorText(result.error, t));
+      setState("idle");
+      return;
+    }
+    setContent("");
+    setState("saved");
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={remember} className="mt-3 grid gap-1.5 border-t border-[var(--line)] pt-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <label htmlFor={`remember-${vehicleId}`} className="text-[12px] font-bold text-[var(--ink)]">
+          {t.thisCarTitle}
+        </label>
+        <Link href={`/messages/memory?car=${vehicleId}`} className="shrink-0 text-[11.5px] font-semibold text-[var(--brand)] underline underline-offset-2">
+          {t.thisCarAll(known)}
+        </Link>
+      </div>
+      <p className="text-[11.5px] leading-4 text-[var(--ink-soft)]">{t.thisCarHint}</p>
+      <textarea
+        id={`remember-${vehicleId}`}
+        value={content}
+        onChange={(event) => {
+          setContent(event.target.value);
+          setState("idle");
+        }}
+        rows={2}
+        maxLength={4000}
+        placeholder={t.thisCarPlaceholder}
+        className="rounded-md border border-[var(--line)] bg-[var(--surface-muted)] px-2.5 py-2 text-[13px] leading-5 outline-none focus:border-[var(--line-strong)]"
+      />
+      <div className="flex items-center gap-2">
+        <button
+          type="submit"
+          disabled={state === "busy" || !content.trim()}
+          className="tap-press h-8 shrink-0 rounded-full bg-[var(--ink)] px-3.5 text-[12px] font-bold text-white transition hover:opacity-90 disabled:opacity-40"
+        >
+          {state === "busy" ? saving : state === "saved" ? t.thisCarSaved : t.thisCarSave}
+        </button>
+        {error ? (
+          <span role="alert" className="text-[12px] text-rose-600">
+            {error}
+          </span>
+        ) : null}
+      </div>
+    </form>
   );
 }
 

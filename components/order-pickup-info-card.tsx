@@ -1,6 +1,7 @@
 "use client";
 
 import { Eye, EyeOff, KeyRound } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getMessages, type Locale } from "@/lib/i18n";
@@ -44,11 +45,13 @@ const MAX = 2000;
  */
 export function OrderPickupInfoCard({
   orderId,
+  vehicleId,
   locale,
   readOnly,
   refreshKey,
 }: {
   orderId: string;
+  vehicleId: string;
   locale: Locale;
   readOnly?: boolean;
   refreshKey: string;
@@ -146,7 +149,14 @@ export function OrderPickupInfoCard({
         </p>
         <span className={cn("rounded px-1.5 py-0.5 text-[10.5px] font-semibold", chip.tone)}>{chip.text}</span>
       </div>
-      <p className="mt-1 text-[11px] leading-4 text-[color:var(--ink-soft)]">{t.hint}</p>
+      <p className="mt-1 text-[11px] leading-4 text-[color:var(--ink-soft)]">
+        {t.hint}{" "}
+        {readOnly ? null : (
+          <Link href={`/messages/memory?car=${vehicleId}`} className="font-semibold text-[var(--brand)] underline underline-offset-2">
+            {getMessages(locale).memoryPage.thisCarLink}
+          </Link>
+        )}
+      </p>
 
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         <label className="grid min-w-0 gap-0.5">

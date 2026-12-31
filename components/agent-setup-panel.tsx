@@ -26,7 +26,6 @@ const READ_ENDPOINTS: Array<[string, string]> = [
   ["GET /api/agent/owners/{id}/ledger", "某个车主的流水账"],
   ["GET /api/agent/threads", "客人会话"],
   ["GET /api/agent/pending-orders", "未能挂到车上的预订——等人决定的那些"],
-  ["GET /api/agent/message-templates", "消息模板"],
 ];
 
 /** What a read-write token adds. Both feed import code that already
@@ -46,12 +45,32 @@ const TEMPLATE_ENDPOINTS: Array<[string, string]> = [
   ["DELETE /api/agent/message-templates", "删除一条；用到它的定时消息规则会停止发送"],
 ];
 
+/** Memory, for a workspace whose library has moved there. */
+const MEMORY_READ: Array<[string, string]> = [
+  ["GET /api/agent/memory/context", "一笔订单（或一台车）适用的全部记忆，回客人之前先读这个"],
+  ["GET /api/agent/memory", "搜索全部记忆，和还在等你确认的建议"],
+  ["GET /api/agent/memory/{id}", "一条记忆的历史版本"],
+];
+const MEMORY_PROPOSE: Array<[string, string]> = [
+  ["POST /api/agent/memory/proposals", "提一条新增、修改或删除的建议；你在记忆页确认后才生效"],
+];
+const MEMORY_WRITE: Array<[string, string]> = [
+  ["POST /api/agent/memory", "新增一条；带你的原话就立即生效，不带就当成建议等你确认"],
+  ["POST /api/agent/memory/{id}", "修改、删除、确认、恢复；一律要带你的原话，原话记进历史"],
+];
+
 export function AgentSetupPanel({
   appUrl,
+  onMemory,
+  isOwner,
   tokens,
   title,
 }: {
   appUrl: string;
+  /** The message library has moved to memory. */
+  onMemory: boolean;
+  /** Only the owner may hand out the right to change memory outright. */
+  isOwner: boolean;
   tokens: Token[];
   title: string;
 }) {
@@ -63,6 +82,10 @@ export function AgentSetupPanel({
   // Its own tick, off by default and never part of a preset: editing
   // the library changes what the AI says to guests.
   const [allowTemplates, setAllowTemplates] = useState(false);
+  // On memory that splits in two: suggesting, which the owner confirms,
+  // and changing it outright.
+  const [allowPropose, setAllowPropose] = useState(false);
+  const [allowMemory, setAllowMemory] = useState(false);
   // Same: a sent contract emails its first signer at once and cannot be
   // recalled, so sending is never part of a preset either.
   const [allowContracts, setAllowContracts] = useState(false);
@@ -79,10 +102,12 @@ export function AgentSetupPanel({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: `${write ? "读写 API" : "只读 API"}${allowTemplates ? " · 可改消息库" : ""}${allowContracts ? " · 可发合同" : ""}`,
+          name: `${write ? "读写 API" : "只读 API"}${allowTemplates ? " · 可改消息库" : ""}${allowMemory ? " · 可改记忆" : allowPropose ? " · 可提建议" : ""}${allowContracts ? " · 可发合同" : ""}`,
           scopes: [
             ...(write ? ["read", "orders:write", "messages:write"] : ["read"]),
             ...(allowTemplates ? ["templates:write"] : []),
+            ...(allowPropose ? ["memory:propose"] : []),
+            ...(allowMemory ? ["memory:write"] : []),
             ...(allowContracts ? ["contracts:send"] : []),
           ],
         }),
@@ -179,34 +204,25 @@ export function AgentSetupPanel({
           </div>
         ) : (
           <>
-          <label className="mt-2 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--line)] p-2.5">
-            <input
-              type="checkbox"
-              checked={allowTemplates}
-              onChange={(event) => setAllowTemplates(event.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]"
-            />
-            <span className="min-w-0">
-              <span className="block text-[12.5px] font-bold text-[var(--ink)]">允许修改 AI 消息模板</span>
-              <span className="block text-[11.5px] leading-4 text-[var(--ink-soft)]">
-                新增、修改、删除消息库条目；每次修改记在操作记录里。改了库，AI 回客人的内容就跟着变，所以单独勾选。
-              </span>
-            </span>
-          </label>
-          <label className="mt-2 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--line)] p-2.5">
-            <input
-              type="checkbox"
-              checked={allowContracts}
-              onChange={(event) => setAllowContracts(event.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]"
-            />
-            <span className="min-w-0">
-              <span className="block text-[12.5px] font-bold text-[var(--ink)]">允许发送电子合同</span>
-              <span className="block text-[11.5px] leading-4 text-[var(--ink-soft)]">
-                用合同模板发出合同，第一位签署人立刻收到邮件，发出后收不回，只能在合同页作废。查看合同不需要勾这一项。
-              </span>
-            </span>
-          </label>
+          {onMemory ? (
+            <>
+              <Tick checked={allowPropose} onChange={setAllowPropose} title="允许给记忆提建议">
+                可以提新增、修改、删除的建议，你在记忆页点确认之后才生效。给 AI 助手一般勾这一项就够。
+              </Tick>
+              {isOwner ? (
+                <Tick checked={allowMemory} onChange={setAllowMemory} title="允许直接改记忆">
+                  带着你的原话，就能直接新增、修改、删除，不用你再点确认。系统核对不了原话真假，只会记进历史，所以只给你信得过的 Agent。只有账号所有者能勾这一项。
+                </Tick>
+              ) : null}
+            </>
+          ) : (
+            <Tick checked={allowTemplates} onChange={setAllowTemplates} title="允许修改 AI 消息模板">
+              新增、修改、删除消息库条目；每次修改记在操作记录里。改了库，AI 回客人的内容就跟着变，所以单独勾选。
+            </Tick>
+          )}
+          <Tick checked={allowContracts} onChange={setAllowContracts} title="允许发送电子合同">
+            用合同模板发出合同，第一位签署人立刻收到邮件，发出后收不回，只能在合同页作废。查看合同不需要勾这一项。
+          </Tick>
           <div className="tap-row mt-2 flex flex-wrap gap-2">
             <button
               type="button"
@@ -231,7 +247,7 @@ export function AgentSetupPanel({
                 <span className="block text-[12.5px] font-bold text-[var(--ink)]">营销只读令牌</span>
                 <span className="block text-[11.5px] leading-4 text-[var(--ink-soft)]">
                   只能读 /api/agent/marketing 下的汇总数据：车队、每台车（只有品牌车型年份）、每月走势、车主收入的中位数。
-                  读不到订单、客人、车牌和车主；上面两个勾选对它不起作用。
+                  读不到订单、客人、车牌和车主；上面的勾选对它不起作用。
                 </span>
               </span>
               <button
@@ -299,7 +315,7 @@ export function AgentSetupPanel({
         <div className="mt-3 border-t border-[var(--line)] pt-2">
           <p className="t-eyebrow text-[var(--ink-soft)]">能读什么</p>
           <ul className="mt-1.5 space-y-1">
-            {READ_ENDPOINTS.map(([path, description]) => (
+            {[...READ_ENDPOINTS, ...(onMemory ? MEMORY_READ : [["GET /api/agent/message-templates", "消息模板"] as [string, string]])].map(([path, description]) => (
               <li key={path} className="text-[11.5px] leading-5">
                 <code className="text-[var(--ink)]">{path}</code>
                 <span className="text-[var(--ink-soft)]"> — {description}</span>
@@ -315,15 +331,25 @@ export function AgentSetupPanel({
               </li>
             ))}
           </ul>
-          <p className="t-eyebrow mt-3 text-[var(--ink-soft)]">勾了「允许修改 AI 消息模板」还能</p>
-          <ul className="mt-1.5 space-y-1">
-            {TEMPLATE_ENDPOINTS.map(([path, description]) => (
-              <li key={path} className="text-[11.5px] leading-5">
-                <code className="text-[var(--ink)]">{path}</code>
-                <span className="text-[var(--ink-soft)]"> — {description}</span>
-              </li>
-            ))}
-          </ul>
+          {(onMemory
+            ? ([
+                ["勾了「允许给记忆提建议」还能", MEMORY_PROPOSE],
+                ["勾了「允许直接改记忆」还能", MEMORY_WRITE],
+              ] as const)
+            : ([["勾了「允许修改 AI 消息模板」还能", TEMPLATE_ENDPOINTS]] as const)
+          ).map(([heading, endpoints]) => (
+            <div key={heading}>
+              <p className="t-eyebrow mt-3 text-[var(--ink-soft)]">{heading}</p>
+              <ul className="mt-1.5 space-y-1">
+                {endpoints.map(([path, description]) => (
+                  <li key={path} className="text-[11.5px] leading-5">
+                    <code className="text-[var(--ink)]">{path}</code>
+                    <span className="text-[var(--ink-soft)]"> — {description}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
           <p className="mt-2 text-[11px] leading-4 text-[var(--ink-soft)]">
             把基址和令牌交给 Agent 就够了，剩下的它自己问：<code>GET /api/agent</code>{" "}
             会返回完整的接口目录、每个参数的含义和返回格式，不用它猜路径。
@@ -335,5 +361,32 @@ export function AgentSetupPanel({
         </div>
       </section>
     </div>
+  );
+}
+
+function Tick({
+  checked,
+  onChange,
+  title,
+  children,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="mt-2 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--line)] p-2.5">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand)]"
+      />
+      <span className="min-w-0">
+        <span className="block text-[12.5px] font-bold text-[var(--ink)]">{title}</span>
+        <span className="block text-[11.5px] leading-4 text-[var(--ink-soft)]">{children}</span>
+      </span>
+    </label>
   );
 }

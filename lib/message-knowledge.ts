@@ -60,6 +60,19 @@ export type KnowledgeEntry = {
   validUntil: string | null;
   aiEnabled: boolean;
   updatedAt: string;
+  createdAt?: string;
+  // What only a memory (lib/memory.ts) can say. Absent on an entry from
+  // the old table, which has none of it.
+  /** Not used before this. */
+  validFrom?: string | null;
+  /** "internal": never given to an AI writing to a guest. */
+  audience?: "all" | "internal";
+  /** The wider entry this one stands in for, where both would apply. */
+  overridesId?: string | null;
+  /** Nothing narrower replaces it. */
+  locked?: boolean;
+  /** The group its cars come from. */
+  groupName?: string | null;
 };
 
 type StoredRow = {
@@ -76,17 +89,22 @@ type StoredRow = {
   validUntil: Date | string | null;
   aiEnabled: boolean;
   updatedAt: Date | string;
+  createdAt?: Date | string;
 };
 
+/**
+ * A stored limit. Null is "no limit"; anything stored that cannot be read,
+ * or that lists nothing, is an empty list -- which nothing matches. A
+ * damaged limit must never read as "applies to everything".
+ */
 function parseList(value: string | null): string[] | null {
-  if (!value) return null;
+  if (value == null) return null;
   try {
     const parsed = JSON.parse(value) as unknown;
-    if (!Array.isArray(parsed)) return null;
-    const list = parsed.filter((item): item is string => typeof item === "string" && item.trim() !== "");
-    return list.length > 0 ? list : null;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string" && item.trim() !== "");
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -110,12 +128,13 @@ export function toKnowledgeEntry(row: StoredRow): KnowledgeEntry {
       .map((line) => line.trim())
       .filter(Boolean),
     vehicleIds,
-    stages: stages && stages.length > 0 ? stages : null,
+    stages: stages ?? null,
     locations: parseList(row.locations ?? null),
     locationRole: LOCATION_ROLES.includes(row.locationRole as LocationRole) ? row.locationRole as LocationRole : null,
     validUntil: iso(row.validUntil),
     aiEnabled: row.aiEnabled,
     updatedAt: iso(row.updatedAt) ?? new Date(0).toISOString(),
+    ...(row.createdAt ? { createdAt: iso(row.createdAt)! } : {}),
   };
 }
 
@@ -135,6 +154,11 @@ export function tripStageAt(
 
 export function isExpired(entry: KnowledgeEntry, now: Date = new Date()) {
   return Boolean(entry.validUntil && new Date(entry.validUntil).getTime() < now.getTime());
+}
+
+/** Whether an entry's first day is still ahead. */
+export function notYetValid(entry: KnowledgeEntry, now: Date = new Date()) {
+  return Boolean(entry.validFrom && new Date(entry.validFrom).getTime() > now.getTime());
 }
 
 export type KnowledgeScope = {
@@ -168,12 +192,26 @@ export function entryLocationMatches(entry: KnowledgeEntry, scope: KnowledgeScop
 }
 
 /**
+ * Whether an entry somebody chose -- for a scheduled message, a trip's
+ * pickup information -- may go to this trip's guest: its cars, its
+ * addresses, its dates, and not a staff-only one. Not its trip stage: the
+ * person choosing has said when it goes out. Nor `aiEnabled`, which is
+ * about the AI.
+ */
+export function fitsTrip(entry: KnowledgeEntry, scope: Omit<KnowledgeScope, "stage">) {
+  if (entry.audience === "internal" || isExpired(entry, scope.now) || notYetValid(entry, scope.now)) return false;
+  if (entry.vehicleIds && !(scope.vehicleId && entry.vehicleIds.includes(scope.vehicleId))) return false;
+  return entryLocationMatches(entry, { ...scope, stage: null });
+}
+
+/**
  * Whether the AI may use this entry in this conversation. Strict on
  * purpose: an unknown car or stage excludes anything limited to one,
  * because guessing is how one car's facts reach another's guest.
  */
 export function appliesTo(entry: KnowledgeEntry, scope: KnowledgeScope) {
-  if (!entry.aiEnabled || isExpired(entry, scope.now)) return false;
+  if (!entry.aiEnabled || isExpired(entry, scope.now) || notYetValid(entry, scope.now)) return false;
+  if (entry.audience === "internal") return false;
   if (entry.vehicleIds && !(scope.vehicleId && entry.vehicleIds.includes(scope.vehicleId))) return false;
   if (entry.stages && !(scope.stage && entry.stages.includes(scope.stage))) return false;
   if (!entryLocationMatches(entry, scope)) return false;
@@ -216,7 +254,11 @@ export function matchScore(entry: KnowledgeEntry, question: string) {
  * then the fleet's -- each by match, newest first on ties.
  */
 export function rankForConversation(entries: KnowledgeEntry[], scope: KnowledgeScope, question: string) {
-  const usable = entries.filter((entry) => appliesTo(entry, scope));
+  const applicable = entries.filter((entry) => appliesTo(entry, scope));
+  // An entry that stands in for a wider one takes its place only where it
+  // applies itself, and never the place of a locked one.
+  const replaced = new Set(applicable.map((entry) => entry.overridesId).filter(Boolean));
+  const usable = applicable.filter((entry) => entry.locked || !replaced.has(entry.id));
   const group = (entry: KnowledgeEntry) => (entry.kind === "rule" ? 0 : entry.vehicleIds ? 1 : 2);
   return usable
     .map((entry) => ({ entry, score: matchScore(entry, question) }))
@@ -228,10 +270,14 @@ export function rankForConversation(entries: KnowledgeEntry[], scope: KnowledgeS
     );
 }
 
-/** Characters of library the AI is given per reply: room for about
- *  thirty ordinary entries, small next to the model's context and to
- *  the cost of a wrong answer. */
-export const KNOWLEDGE_CHAR_BUDGET = 9000;
+/** Characters of library the AI is given per reply: room for everything
+ *  that applies to an ordinary trip (about 36 entries, 23,000 at most when
+ *  measured in December 2026). Rules go in first, so a smaller limit drops
+ *  the instructions a guest is asking for. */
+export const KNOWLEDGE_CHAR_BUDGET = 24000;
+/** What it was before Memory, and stays for a workspace not on it: moving
+ *  over is what changes what the AI reads, not a new version of TATO. */
+export const OLD_LIBRARY_CHAR_BUDGET = 9000;
 
 const KIND_TAG: Record<KnowledgeKind, string> = {
   reply: "REPLY TEMPLATE",
@@ -249,6 +295,8 @@ export type KnowledgeBlock = {
   /** The text the AI is given, or null when nothing applies. */
   text: string | null;
   used: Array<{ id: string; label: string; kind: KnowledgeKind }>;
+  /** What each of `used` says, placeholders filled, in the same order. */
+  bodies: string[];
   /** Applicable but left out for space. */
   dropped: number;
 };
@@ -271,12 +319,13 @@ export function buildKnowledgeBlock(input: {
   budget?: number;
 }): KnowledgeBlock {
   const ranked = rankForConversation(input.entries, input.scope, input.question);
-  if (ranked.length === 0) return { text: null, used: [], dropped: 0 };
+  if (ranked.length === 0) return { text: null, used: [], bodies: [], dropped: 0 };
 
   const budget = input.budget ?? KNOWLEDGE_CHAR_BUDGET;
   const thisCar = input.scope.vehicleId ? input.vehicleLabels[input.scope.vehicleId] : null;
   const parts: string[] = [];
   const used: KnowledgeBlock["used"] = [];
+  const bodies: string[] = [];
   let length = 0;
 
   for (const { entry } of ranked) {
@@ -284,7 +333,13 @@ export function buildKnowledgeBlock(input: {
       entry.kind === "rule" ? entry.content.trim() : renderTemplate(entry.content, input.context).text.trim();
     const header = [
       `[K${used.length + 1}] ${KIND_TAG[entry.kind]}: ${entry.label}`,
-      `applies to: ${entry.vehicleIds ? `this car only (${thisCar ?? "this car"})` : "all cars"}`,
+      `applies to: ${
+        entry.groupName
+          ? `this car's group (${entry.groupName})`
+          : entry.vehicleIds
+            ? `this car only (${thisCar ?? "this car"})`
+            : "all cars"
+      }`,
       `when: ${entry.stages ? entry.stages.map((stage) => STAGE_TAG[stage]).join(", ") : "any time"}`,
       entry.locations ? `where: confirmed ${entry.locationRole ?? "pickup AND return"} address matches ${entry.locations.join(" / ")}; never substitute the other direction` : "",
       entry.triggers.length > 0 ? `guests ask: ${entry.triggers.join(" / ")}` : "",
@@ -295,6 +350,7 @@ export function buildKnowledgeBlock(input: {
     if (length + piece.length > budget && used.length > 0) continue;
     parts.push(piece);
     used.push({ id: entry.id, label: entry.label, kind: entry.kind });
+    bodies.push(body);
     length += piece.length;
   }
 
@@ -310,7 +366,7 @@ export function buildKnowledgeBlock(input: {
     ...parts,
   ].join("\n");
 
-  return { text, used, dropped: ranked.length - used.length };
+  return { text, used, bodies, dropped: ranked.length - used.length };
 }
 
 /**
@@ -322,9 +378,21 @@ export function buildKnowledgeBlock(input: {
 export function libraryDigest(
   entries: KnowledgeEntry[],
   vehicleLabels: Record<string, string>,
+  /** What the operator asked: when not everything fits, what is closest to
+   *  it goes in first. Null, for the old library: as listed, up to the
+   *  first that does not fit. */
+  question: string | null = "",
   budget = KNOWLEDGE_CHAR_BUDGET,
 ): string | null {
-  const usable = entries.filter((entry) => entry.aiEnabled && !isExpired(entry));
+  const listed = entries.filter((entry) => entry.aiEnabled && !isExpired(entry) && !notYetValid(entry));
+  const usable =
+    question === null
+      ? listed
+      : listed
+          .map((entry) => ({ entry, score: matchScore(entry, question) }))
+          // Rules first whatever was asked: they govern the rest.
+          .sort((a, b) => Number(b.entry.kind === "rule") - Number(a.entry.kind === "rule") || b.score - a.score)
+          .map(({ entry }) => entry);
   if (usable.length === 0) return null;
   const parts: string[] = [];
   let length = 0;
@@ -334,10 +402,13 @@ export function libraryDigest(
       : "all cars";
     const when = entry.stages ? entry.stages.map((stage) => STAGE_TAG[stage]).join(", ") : "any time";
     const where = entry.locations ? `; only for ${entry.locationRole ?? "pickup AND return"} at ${entry.locations.join(" / ")}` : "";
-    const piece = `- ${KIND_TAG[entry.kind]}: ${entry.label} [${cars}; ${when}${where}]${
+    const piece = `- ${KIND_TAG[entry.kind]}${entry.audience === "internal" ? " (INTERNAL, never tell a guest)" : ""}: ${entry.label} [${cars}; ${when}${where}]${
       entry.triggers.length ? ` (guests ask: ${entry.triggers.join(" / ")})` : ""
     }\n  """${entry.content.trim().slice(0, 400)}"""`;
-    if (length + piece.length > budget) break;
+    if (length + piece.length > budget) {
+      if (question === null) break;
+      continue;
+    }
     parts.push(piece);
     length += piece.length;
   }

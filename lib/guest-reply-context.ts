@@ -1,6 +1,7 @@
 import "server-only";
 
 import { pairConversations, rankPastReplies, type ReplyExample } from "@/lib/guest-reply-retrieval";
+import { libraryReader, withLibraryLock } from "@/lib/memory-server";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -71,7 +72,9 @@ export async function findSimilarPastReplies(input: {
 }
 
 export async function getVehicleReplyKnowledge(workspaceId: string, vehicleId: string | null) {
-  if (!vehicleId) return null;
+  // Once a workspace reads Memory these notes are facts about the car
+  // there, and arrive with the rest of the library.
+  if (!vehicleId || (await libraryReader(workspaceId)) === "memory") return null;
   const row = await prisma.vehicleReplyKnowledge.findFirst({
     where: { workspaceId, vehicleId },
     select: { content: true },
@@ -88,16 +91,19 @@ export async function saveVehicleReplyKnowledge(input: { workspaceId: string; ve
   });
   if (!vehicle) return { ok: false as const, error: "NOT_FOUND" };
   const content = input.content.trim().slice(0, VEHICLE_KNOWLEDGE_MAX_CHARS);
-  if (!content) {
-    await prisma.vehicleReplyKnowledge.deleteMany({ where: { workspaceId: input.workspaceId, vehicleId: vehicle.id } });
+  return withLibraryLock(input.workspaceId, async (tx, reader) => {
+    if (reader === "memory") return { ok: false as const, error: "MOVED_TO_MEMORY" };
+    if (!content) {
+      await tx.vehicleReplyKnowledge.deleteMany({ where: { workspaceId: input.workspaceId, vehicleId: vehicle.id } });
+      return { ok: true as const };
+    }
+    await tx.vehicleReplyKnowledge.upsert({
+      where: { vehicleId: vehicle.id },
+      create: { workspaceId: input.workspaceId, vehicleId: vehicle.id, content },
+      update: { content },
+    });
     return { ok: true as const };
-  }
-  await prisma.vehicleReplyKnowledge.upsert({
-    where: { vehicleId: vehicle.id },
-    create: { workspaceId: input.workspaceId, vehicleId: vehicle.id, content },
-    update: { content },
   });
-  return { ok: true as const };
 }
 
 /**

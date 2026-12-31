@@ -22,7 +22,7 @@ const SHOW_AFTER_MS = 300;
 const REASSURE_AFTER_MS = 5000;
 
 /** Polls and beacons that run on their own; nobody is waiting on them. */
-const BACKGROUND = ["/api/auth/session", "/api/messages/counts", "/api/recent-orders", "/api/health"];
+const BACKGROUND = ["/api/auth/session", "/api/messages/counts", "/api/recent-orders", "/api/health", "/api/messages/auto-reply/draft"];
 
 type Tracked = { id: number; mutating: boolean; startedAt: number };
 

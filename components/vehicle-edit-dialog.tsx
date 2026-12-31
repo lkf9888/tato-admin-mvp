@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 
@@ -113,7 +114,10 @@ export function VehicleEditDialog({
             </h2>
             {vehicle.id ? (
               <p className="mt-0.5 truncate text-xs text-[var(--ink-soft)]">
-                {vehicle.plateNumber} · {vehicle.nickname}
+                {vehicle.plateNumber} · {vehicle.nickname} ·{" "}
+                <Link href={`/messages/memory?car=${vehicle.id}`} className="font-semibold text-[var(--brand)] underline underline-offset-2">
+                  {getMessages(locale).memoryPage.thisCarLink}
+                </Link>
               </p>
             ) : null}
           </div>

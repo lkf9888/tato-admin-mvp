@@ -1,9 +1,10 @@
 "use client";
 
 import { X } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import type { Locale } from "@/lib/i18n";
+import { getMessages, type Locale } from "@/lib/i18n";
 
 type Item = { id: string; content: string };
 
@@ -34,7 +35,16 @@ function copy(locale: Locale) {
 }
 
 /** The operator's standing instructions to the AI. See lib/assistant-memory. */
-export function AssistantMemoryPanel({ locale, initialItems }: { locale: Locale; initialItems: Item[] }) {
+export function AssistantMemoryPanel({
+  locale,
+  moved,
+  initialItems,
+}: {
+  locale: Locale;
+  /** These are ordinary rules on the memory page now. */
+  moved: boolean;
+  initialItems: Item[];
+}) {
   const t = useMemo(() => copy(locale), [locale]);
   const [items, setItems] = useState(initialItems);
   const [draft, setDraft] = useState("");
@@ -67,6 +77,19 @@ export function AssistantMemoryPanel({ locale, initialItems }: { locale: Locale;
       body: JSON.stringify({ content: draft }),
     });
     if (ok) setDraft("");
+  }
+
+  if (moved) {
+    const page = getMessages(locale).memoryPage;
+    return (
+      <section className="rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-3 sm:px-4">
+        <h2 className="text-[13px] font-bold text-[var(--ink)]">{t.title}</h2>
+        <p className="mt-0.5 text-[12px] leading-5 text-[var(--ink-soft)]">{page.assistantMoved}</p>
+        <Link href="/messages/memory" className="mt-1.5 inline-block text-[12.5px] font-semibold text-[var(--brand)] underline underline-offset-2">
+          {page.assistantOpen}
+        </Link>
+      </section>
+    );
   }
 
   return (

@@ -18,6 +18,7 @@ import * as zhHant from "@/lib/i18n/zh-hant";
 import { accountSettingsMessages } from "@/lib/i18n/messages/account-settings";
 import { assistantMessages } from "@/lib/i18n/messages/assistant";
 import { guestMessagesMessages } from "@/lib/i18n/messages/guest-messages";
+import { memoryMessages } from "@/lib/i18n/messages/memory";
 import { orderDetailMessages } from "@/lib/i18n/messages/order-detail";
 import { turoUpdatesMessages } from "@/lib/i18n/messages/turo-updates";
 import { authMessages } from "@/lib/i18n/messages/auth";
@@ -211,6 +212,7 @@ const messages = {
     ...contractsMessages.en,
     ...accountDeletionMessages.en,
     ...vehicleMarginMessages.en,
+    ...memoryMessages.en,
   },
   zh: {
     ...shellMessages.zh,
@@ -240,6 +242,7 @@ const messages = {
     ...contractsMessages.zh,
     ...accountDeletionMessages.zh,
     ...vehicleMarginMessages.zh,
+    ...memoryMessages.zh,
   },
 } as const;
 
@@ -279,6 +282,7 @@ const traditionalMessages = {
   ...zhHant.contractsMessages,
   ...zhHant.accountDeletionMessages,
   ...zhHant.vehicleMarginMessages,
+  ...zhHant.memoryMessages,
 } as unknown as Messages;
 
 // Cast through `unknown` because messages.en / messages.zh have different

@@ -4,6 +4,7 @@ import { requireCurrentAdminContext } from "@/lib/auth";
 import { loadGuestMessagesPage } from "@/lib/guest-messages-data";
 import { getI18n } from "@/lib/i18n-server";
 import { isKimiConfigured } from "@/lib/kimi";
+import { libraryReader } from "@/lib/memory-server";
 import { loadKnowledge } from "@/lib/message-knowledge-server";
 import { prisma } from "@/lib/prisma";
 import { loadPendingTuroRequests } from "@/lib/turo-pending-requests-server";
@@ -35,17 +36,19 @@ export default async function GuestMessagesPage() {
 
   // Rules are guidance for the AI, never words for a guest, so the
   // scheduled-message rules cannot pick one.
-  const messageTemplates = await prisma.messageTemplate.findMany({
-    where: { workspaceId: workspace.id, kind: { not: "rule" } },
-    orderBy: { createdAt: "desc" },
-  });
-  const library = await loadKnowledge(workspace.id);
+  // Everything here is for writing to guests, so staff-only entries stay out.
+  const library = (await loadKnowledge(workspace.id)).filter((entry) => entry.audience !== "internal");
+  const messageTemplates = library
+    .filter((entry) => entry.kind !== "rule")
+    .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   const fleetById = new Map(fleet.map((vehicle) => [vehicle.id, vehicle]));
 
   // The newest page of conversations. Older ones load as the operator
   // scrolls (/api/messages/threads): ten years of history no longer
   // fits in one page load.
-  const [firstPage, pendingRequests] = await Promise.all([
+  const [reader, drafts, firstPage, pendingRequests] = await Promise.all([
+    libraryReader(workspace.id),
+    prisma.autoReplySetting.findUnique({ where: { workspaceId: workspace.id }, select: { mode: true } }),
     loadGuestMessagesPage(workspace.id),
     // Requests to book or change a trip, pinned above everything.
     loadPendingTuroRequests(workspace.id),
@@ -59,7 +62,10 @@ export default async function GuestMessagesPage() {
       <div className="hidden lg:block">
         <GuestMessagesTabs
           active="messages"
-          labels={{ messages: messages.guestMessagesPage.tabMessages, library: messages.guestMessagesPage.tabLibrary }}
+          labels={{
+            messages: messages.guestMessagesPage.tabMessages,
+            library: reader === "memory" ? messages.memoryPage.title : messages.guestMessagesPage.tabLibrary,
+          }}
         />
       </div>
 
@@ -67,16 +73,19 @@ export default async function GuestMessagesPage() {
         locale={locale}
         canDraft={isKimiConfigured()}
         messageTemplates={messageTemplates.map((template) => {
-          const vehicle = template.vehicleId ? fleetById.get(template.vehicleId) : null;
+          const vehicleId = template.vehicleIds?.length === 1 ? template.vehicleIds[0] : null;
+          const vehicle = vehicleId ? fleetById.get(vehicleId) : null;
           return {
             id: template.id,
             label: template.label,
             content: template.content,
-            vehicleId: template.vehicleId,
+            vehicleId,
             vehicleLabel: vehicle ? vehicleLabel(vehicle) : null,
           };
         })}
         library={library}
+        onMemory={reader === "memory"}
+        draftsOn={reader === "memory" && drafts?.mode === "draft"}
         vehicleLabels={Object.fromEntries(fleet.map((vehicle) => [vehicle.id, vehicleLabel(vehicle)]))}
         templateVehicleOptions={fleet.map((vehicle) => ({
           id: vehicle.id,

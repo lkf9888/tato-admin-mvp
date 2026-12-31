@@ -45,6 +45,8 @@ export async function createWorkspaceForRegistration(input: {
         data: {
           name: `${input.name}'s workspace`,
           slug,
+          // Nothing to move over: a new workspace starts on Memory.
+          memorySetting: { create: { reader: "memory" } },
         },
       });
     }
@@ -57,6 +59,7 @@ export async function createWorkspaceForRegistration(input: {
     data: {
       name: `${input.name}'s workspace`,
       slug: `${base}-${Date.now().toString(36)}`,
+      memorySetting: { create: { reader: "memory" } },
     },
   });
 }

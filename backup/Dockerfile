@@ -4,6 +4,6 @@
 # nothing with the app image.
 FROM postgres:18-alpine
 RUN apk add --no-cache aws-cli
-COPY pg-backup.sh /pg-backup.sh
-RUN chmod +x /pg-backup.sh
+COPY pg-backup.sh pg-restore.sh /
+RUN chmod +x /pg-backup.sh /pg-restore.sh
 CMD ["/pg-backup.sh"]

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { fitsTrip } from "@/lib/message-knowledge";
 import { findKnowledge, loadLibrary, maySend } from "@/lib/message-knowledge-server";
 import { renderTemplate } from "@/lib/message-placeholders";
+import { CAR_CHANGED, lockOrder } from "@/lib/order-vehicle-change";
 import { logActivity } from "@/lib/orders";
 import { prisma } from "@/lib/prisma";
 
@@ -27,7 +28,8 @@ import { prisma } from "@/lib/prisma";
  * the hash of what they saw; whenever the text it would now produce is
  * different -- a moved pickup time, a new spot, another template, another
  * code -- the info reads as a draft again, so nothing sends that nobody
- * looked at.
+ * looked at. Another car does the same even when the text names none
+ * (lib/order-vehicle-change.ts).
  *
  * The code goes to the phone assistant and on to the guest, and nowhere
  * else: not into the activity log, not into a notification.
@@ -92,6 +94,8 @@ function renderFor(order: PickupOrder, content: string, lockboxCode: string | nu
 }
 
 export type PickupInfoState = {
+  /** The car this text is for; comes back with "ready". */
+  vehicleId: string;
   templateId: string | null;
   templateLabel: string | null;
   lockboxCode: string | null;
@@ -102,6 +106,8 @@ export type PickupInfoState = {
   status: "none" | "draft" | "ready";
   /** Marked ready once, but the text has changed since. */
   changedSinceReady: boolean;
+  /** The trip moved to another car since: spots emptied, the code to check. */
+  carChanged: boolean;
   readyAt: Date | null;
   readyBy: string | null;
   /** sha256 of `message`: what staff confirm they saw when marking ready. */
@@ -132,9 +138,11 @@ async function stateFor(order: PickupOrder): Promise<PickupInfoState> {
   }
   const tooLong = Boolean(message && message.length > PICKUP_MESSAGE_MAX);
   const messageHash = message ? hashText(message) : null;
+  const carChanged = info?.readyHash === CAR_CHANGED;
   const matchesReady = Boolean(info?.readyHash && messageHash === info.readyHash);
   const ready = matchesReady && missing.length === 0 && !tooLong;
   return {
+    vehicleId: order.vehicleId,
     templateId: template?.id ?? null,
     templateLabel: template?.label ?? null,
     lockboxCode: info?.lockboxCode ?? null,
@@ -142,14 +150,15 @@ async function stateFor(order: PickupOrder): Promise<PickupInfoState> {
     missing,
     tooLong,
     status: !info ? "none" : ready ? "ready" : "draft",
-    changedSinceReady: Boolean(info?.readyHash) && !ready,
+    changedSinceReady: Boolean(info?.readyHash) && !ready && !carChanged,
+    carChanged,
     readyAt: ready ? (info?.readyAt ?? null) : null,
     readyBy: ready ? (info?.readyBy ?? null) : null,
     messageHash,
     sentAt: info?.sentAt ?? null,
     sentLicense: info?.sentLicense ?? null,
     sentChannel: info?.sentChannel ?? null,
-    sentDiffers: Boolean(info?.sentAt && info.sentHash && info.sentHash !== messageHash),
+    sentDiffers: Boolean(info?.sentAt && (carChanged || (info.sentHash && info.sentHash !== messageHash))),
   };
 }
 
@@ -196,6 +205,8 @@ export const pickupInfoInputSchema = z.object({
    *  another template, a code typed but not yet previewed, or someone
    *  else's edit in between all make a different text. */
   previewHash: z.string().trim().max(128).optional(),
+  /** The car the page showed: what was typed or approved is for that one. */
+  vehicleId: z.string().trim().max(64).optional(),
 });
 
 export type PickupInfoInput = z.infer<typeof pickupInfoInputSchema>;
@@ -226,50 +237,60 @@ export async function saveOrderPickupInfo(input: {
     return { ok: false, error: "TEMPLATE_NOT_FOUND" };
   }
 
-  const before = order.pickupInfo;
-  // Marking ready or back to draft acts on what is stored, never on values
-  // sent with the click: a stale window must not put its old code back
-  // over a colleague's new one and approve it.
-  const changesContent = input.data.ready === undefined;
-  const templateId =
-    changesContent && input.data.templateId !== undefined ? input.data.templateId : (before?.templateId ?? null);
-  const lockboxCode =
-    changesContent && input.data.lockboxCode !== undefined ? input.data.lockboxCode : (before?.lockboxCode ?? null);
-  const draft = { ...order, pickupInfo: { ...(before ?? emptyInfo(order)), templateId, lockboxCode, readyHash: null } };
-
-  let readyHash: string | null = before?.readyHash ?? null;
-  let readyAt = before?.readyAt ?? null;
-  let readyBy = before?.readyBy ?? null;
-  let refused: "NOT_READY" | "PREVIEW_CHANGED" | null = null;
-  if (input.data.ready === true) {
-    const state = await stateFor(draft);
+  // The text is only as true as the car it was made for, so the trip is
+  // held while it is written and its car compared once more.
+  const { ready } = input.data;
+  const fields = { templateId: input.data.templateId, lockboxCode: input.data.lockboxCode };
+  if (ready === true) {
+    const state = await stateFor(order);
     const incomplete = !state.message || state.missing.length > 0 || state.tooLong;
-    if (incomplete || !input.data.previewHash || input.data.previewHash !== state.messageHash) {
-      // Keep what they typed as a draft; only the "ready" is refused, and
-      // the fresh preview goes back for them to look at.
-      refused = incomplete ? "NOT_READY" : "PREVIEW_CHANGED";
-      readyHash = null;
-      readyAt = null;
-      readyBy = null;
-    } else {
-      readyHash = state.messageHash;
-      readyAt = new Date();
-      readyBy = input.actor;
+    // The preview must be of this text and this car: a text that names no
+    // car reads the same for the next one. A page from before the trip
+    // moved says the old car, or (older still) says none.
+    const sameCar = input.data.vehicleId ? input.data.vehicleId === order.vehicleId : !state.carChanged;
+    if (incomplete || !sameCar || !input.data.previewHash || input.data.previewHash !== state.messageHash) {
+      return { ok: false, error: incomplete ? "NOT_READY" : "PREVIEW_CHANGED", state };
     }
-  } else if (input.data.ready === false) {
-    readyHash = null;
-    readyAt = null;
-    readyBy = null;
-  }
-
-  const saved = await prisma.orderPickupInfo.upsert({
-    where: { orderId: order.id },
-    create: { workspaceId: input.workspaceId, orderId: order.id, templateId, lockboxCode, readyHash, readyAt, readyBy },
-    update: { templateId, lockboxCode, readyHash, readyAt, readyBy },
-  });
-
-  if (refused) {
-    return { ok: false, error: refused, state: await stateFor({ ...order, pickupInfo: saved }) };
+    const marked = await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, order.id);
+      const now = await tx.order.findUniqueOrThrow({ where: { id: order.id }, select: { vehicleId: true } });
+      if (now.vehicleId !== order.vehicleId) return false;
+      // Only the decision: the template and code stay what is stored, so a
+      // colleague's edit in between makes another text and another draft.
+      await tx.orderPickupInfo.updateMany({
+        where: { orderId: order.id },
+        data: { readyHash: state.messageHash, readyAt: new Date(), readyBy: input.actor },
+      });
+      return true;
+    });
+    if (!marked) {
+      const moved = await findPickupOrder(input.workspaceId, input.orderId, input.vehicleIds);
+      return moved ? { ok: false, error: "PREVIEW_CHANGED", state: await stateFor(moved) } : { ok: false, error: "NOT_FOUND" };
+    }
+  } else if (ready === false) {
+    await prisma.orderPickupInfo.updateMany({
+      where: { orderId: order.id, readyHash: { not: CAR_CHANGED } },
+      data: { readyHash: null, readyAt: null, readyBy: null },
+    });
+  } else {
+    // What was marked ready is left alone: it holds only for its own text,
+    // and writing it back here could undo a car change made meanwhile.
+    // A code typed for the car the trip had before is refused.
+    const kept = await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, order.id);
+      const now = await tx.order.findUniqueOrThrow({ where: { id: order.id }, select: { vehicleId: true } });
+      if (input.data.vehicleId && now.vehicleId !== input.data.vehicleId) return false;
+      await tx.orderPickupInfo.upsert({
+        where: { orderId: order.id },
+        create: { workspaceId: input.workspaceId, orderId: order.id, ...fields },
+        update: fields,
+      });
+      return true;
+    });
+    if (!kept) {
+      const moved = await findPickupOrder(input.workspaceId, input.orderId, input.vehicleIds);
+      return moved ? { ok: false, error: "PREVIEW_CHANGED", state: await stateFor(moved) } : { ok: false, error: "NOT_FOUND" };
+    }
   }
 
   if (input.data.ready !== undefined) {
@@ -284,26 +305,8 @@ export async function saveOrderPickupInfo(input: {
     });
   }
 
-  return { ok: true, state: await stateFor({ ...order, pickupInfo: saved }) };
-}
-
-function emptyInfo(order: PickupOrder) {
-  return {
-    id: "",
-    workspaceId: order.workspaceId!,
-    orderId: order.id,
-    templateId: null,
-    lockboxCode: null,
-    readyHash: null,
-    readyAt: null,
-    readyBy: null,
-    sentAt: null,
-    sentLicense: null,
-    sentChannel: null,
-    sentHash: null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  };
+  const saved = await findPickupOrder(input.workspaceId, input.orderId, input.vehicleIds);
+  return saved ? { ok: true, state: await stateFor(saved) } : { ok: false, error: "NOT_FOUND" };
 }
 
 /**

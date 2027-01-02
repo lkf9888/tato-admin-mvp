@@ -3,6 +3,7 @@ import { parse } from "date-fns";
 
 import { syncOrderOwnerLedger } from "@/lib/owner-ledger";
 import { cancellationFields } from "@/lib/order-timeline";
+import { updateOrderAndCar } from "@/lib/order-vehicle-change";
 import { prisma } from "@/lib/prisma";
 import {
   foldLatinLookalikes,
@@ -343,8 +344,9 @@ async function createImportedOrder(payload: Prisma.OrderUncheckedCreateInput, to
     if (!winner) throw error;
     // The row may move the trip to another car: recheck the one it leaves.
     touchedVehicleIds.add(winner.vehicleId);
-    return prisma.order.update({
-      where: { id: winner.id },
+    return updateOrderAndCar({
+      orderId: winner.id,
+      actor: payload.createdBy,
       data: {
         ...payload,
         notes: winner.notes,
@@ -1326,10 +1328,7 @@ export async function importTuroOrders(input: {
 
       if (status === OrderStatus.cancelled) {
         const savedCancelledOrder = existing
-          ? await prisma.order.update({
-              where: { id: existing.id },
-              data: payload,
-            })
+          ? await updateOrderAndCar({ orderId: existing.id, actor: input.actor, data: payload })
           : await createImportedOrder(payload, touchedVehicleIds);
 
         await syncOrderOwnerLedger(savedCancelledOrder.id);
@@ -1340,10 +1339,7 @@ export async function importTuroOrders(input: {
       }
 
       const savedOrder = existing
-        ? await prisma.order.update({
-            where: { id: existing.id },
-            data: payload,
-          })
+        ? await updateOrderAndCar({ orderId: existing.id, actor: input.actor, data: payload })
         : await createImportedOrder(payload, touchedVehicleIds);
 
       await syncOrderOwnerLedger(savedOrder.id);

@@ -12,6 +12,7 @@ import { getOrderFeeLines } from "@/lib/ledger-policy";
 import { findConflictingOrders, logActivity, reconcileVehicleConflicts } from "@/lib/orders";
 import { blocksPlainCancel, PAID_DIRECT_BOOKING } from "@/lib/orders-cancel-guard";
 import { cancellationFields } from "@/lib/order-timeline";
+import { updateOrderAndCar } from "@/lib/order-vehicle-change";
 import { prisma } from "@/lib/prisma";
 import { roundCurrencyAmount } from "@/lib/utils";
 
@@ -175,8 +176,9 @@ export async function PATCH(request: Request, { params }: { params: Params }) {
       return NextResponse.json({ error: "VEHICLE_NOT_FOUND" }, { status: 404 });
     }
 
-    const order = await prisma.order.update({
-      where: { id: existing.id },
+    const order = await updateOrderAndCar({
+      orderId: existing.id,
+      actor: user.name,
       data: {
         vehicleId: parsed.vehicleId,
         renterName: parsed.renterName,

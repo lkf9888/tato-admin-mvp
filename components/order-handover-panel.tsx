@@ -16,19 +16,24 @@ type Spots = { pickupSpot: string | null; returnSpot: string | null; handoverNot
  */
 export function OrderHandoverPanel({
   orderId,
+  vehicleId,
   locale,
   readOnly,
   spots,
   onSaved,
 }: {
   orderId: string;
+  vehicleId: string;
   locale: Locale;
   readOnly?: boolean;
   spots: Spots;
   onSaved: (spots: Spots) => void;
 }) {
   const t = getMessages(locale).orderPanel.handover;
-  const [editing, setEditing] = useState(false);
+  // The car the form was opened for: what is typed is true of that one,
+  // even if the trip is moved to another before it is saved.
+  const [editingCar, setEditingCar] = useState<string | null>(null);
+  const editing = editingCar !== null;
   const [draft, setDraft] = useState(spots);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,12 +54,16 @@ export function OrderHandoverPanel({
       const response = await fetch(`/api/orders/${orderId}/handover`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(draft),
+        body: JSON.stringify({ ...draft, vehicleId: editingCar }),
       });
+      if (response.status === 409) {
+        setError(t.carChanged);
+        return;
+      }
       if (!response.ok) throw new Error(String(response.status));
       const data = (await response.json()) as { spots: Spots };
       onSaved(data.spots);
-      setEditing(false);
+      setEditingCar(null);
     } catch {
       setError(t.failed);
     } finally {
@@ -75,7 +84,7 @@ export function OrderHandoverPanel({
         {!readOnly && !editing ? (
           <button
             type="button"
-            onClick={() => setEditing(true)}
+            onClick={() => setEditingCar(vehicleId)}
             aria-label={`${t.edit} ${t.title}`}
             title={t.edit}
             className="tap-compact hit-area flex h-6 w-6 items-center justify-center rounded text-[color:var(--ink-soft)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]"
@@ -115,7 +124,7 @@ export function OrderHandoverPanel({
             <button
               type="button"
               onClick={() => {
-                setEditing(false);
+                setEditingCar(null);
                 setDraft(spots);
                 setError(null);
               }}

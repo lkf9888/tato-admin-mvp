@@ -9,6 +9,7 @@ import { PLACEHOLDER_LABELS, type PlaceholderKey } from "@/lib/message-placehold
 import { cn, formatDateTime } from "@/lib/utils";
 
 type Info = {
+  vehicleId: string;
   templateId: string | null;
   templateLabel: string | null;
   lockboxCode: string | null;
@@ -17,6 +18,7 @@ type Info = {
   tooLong: boolean;
   status: "none" | "draft" | "ready";
   changedSinceReady: boolean;
+  carChanged: boolean;
   readyAt: string | null;
   readyBy: string | null;
   messageHash: string | null;
@@ -103,9 +105,9 @@ export function OrderPickupInfoCard({
         // sends the template and code.
         body: JSON.stringify(
           ready === undefined
-            ? { templateId: templateId || null, lockboxCode: code }
+            ? { templateId: templateId || null, lockboxCode: code, vehicleId: info?.vehicleId }
             : ready
-              ? { ready: true, previewHash: info?.messageHash ?? "" }
+              ? { ready: true, previewHash: info?.messageHash ?? "", vehicleId: info?.vehicleId }
               : { ready: false },
         ),
       });
@@ -223,8 +225,10 @@ export function OrderPickupInfoCard({
       ) : info.tooLong ? (
         <p className="mt-1.5 text-[11.5px] text-[var(--warn-fg)]">{t.tooLong(MAX)}</p>
       ) : null}
-      {info.changedSinceReady && !info.sentAt ? (
-        <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11.5px] text-amber-900">{t.changed}</p>
+      {(info.changedSinceReady || info.carChanged) && !info.sentAt ? (
+        <p className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11.5px] text-amber-900">
+          {info.carChanged ? t.carChanged : t.changed}
+        </p>
       ) : null}
       {info.status === "ready" && info.readyBy && info.readyAt && !info.sentAt ? (
         <p className="mt-1.5 text-[11px] text-[color:var(--ink-soft)]">{t.readyBy(info.readyBy, formatDateTime(info.readyAt, locale))}</p>

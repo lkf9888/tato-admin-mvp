@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.106.1 - 2027-01-02
+
+### Moving a trip to another car clears the old car's stall and key
+
+Where the car is parked, how to get in and the lockbox code belong to one car, but they stayed on the trip when it moved to another. A scheduled message then gave the guest the old stall with nothing marked missing, and a pickup text that names no car was still "ready" for the phone assistant to send.
+- When a trip's car changes, its pickup spot, return spot and handover note are emptied, and its pickup information goes back to a draft with a note saying why. The lockbox code stays for staff to check; nothing sends it until they mark the trip ready again.
+- If the information had already gone out, the trip says to tell the guest yourself.
+- A page left open from before the change cannot put the old spot back or approve the old code: saving says the car changed.
+- The old spots are kept in the activity log. The code never is.
+- Applies to the order page, offline orders and the CSV import. Turo mail does not change a known trip's car. A new pickup time on the same car changes nothing.
+
 ## v1.106.0 - 2026-12-31
 
 ### Memory and AI drafts, both still switched off

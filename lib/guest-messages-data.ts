@@ -1,6 +1,7 @@
 import "server-only";
 
 import { loadGuestThreads } from "@/lib/guest-thread-state";
+import { CAR_CHANGED } from "@/lib/order-vehicle-change";
 import { prisma } from "@/lib/prisma";
 import { classifyTuroSubject } from "@/lib/turo-subjects";
 import { matchVehiclesForEmail } from "@/lib/turo-message-match";
@@ -139,7 +140,7 @@ export async function loadGuestMessagesPage(
           source: true,
           importBatchId: true,
           vehicle: { select: { brand: true, model: true, year: true, plateNumber: true, pickupPassword: true } },
-          pickupInfo: { select: { lockboxCode: true } },
+          pickupInfo: { select: { lockboxCode: true, readyHash: true } },
         },
       })
     : [];
@@ -220,7 +221,12 @@ export async function loadGuestMessagesPage(
         // code is the operator's own, on an admin-only page; this trip's
         // pickup-info card code wins over the car's standing one.
         vehicleName: order.vehicle ? `${order.vehicle.brand} ${order.vehicle.model} ${order.vehicle.year}` : null,
-        pickupCode: order.pickupInfo?.lockboxCode || order.vehicle?.pickupPassword || null,
+        // After the trip moved to another car there is none until staff
+        // mark the card ready again: the trip's code is the old car's, and
+        // the new car's standing one may not be what is on the box.
+        pickupCode: order.pickupInfo?.readyHash === CAR_CHANGED ? null : order.pickupInfo?.lockboxCode || order.vehicle?.pickupPassword || null,
+        // Kept out of what goes to the AI, whether it may be filled in or not.
+        codeToMask: order.pickupInfo?.lockboxCode || order.vehicle?.pickupPassword || null,
       };
     }),
     nextCursor,

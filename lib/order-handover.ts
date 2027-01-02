@@ -26,25 +26,34 @@ export const handoverInputSchema = z.object({
   pickupSpot: text(200),
   returnSpot: text(200),
   handoverNote: text(1000),
+  /** The car the form was opened for. If the trip has moved to another
+   *  since, the save is refused: this spot is where the old one stands. */
+  vehicleId: z.string().max(64).optional(),
 });
 
 export type HandoverInput = z.infer<typeof handoverInputSchema>;
 export type Handover = { pickupSpot: string | null; returnSpot: string | null; handoverNote: string | null };
 
-/** Only the fields sent are changed; an empty one is cleared. */
+/** Only the fields sent are changed; an empty one is cleared. Null when
+ *  the trip is on another car than the one the form was opened for. */
 export async function saveOrderHandover(input: {
   orderId: string;
   workspaceId: string;
   actor: string;
   values: HandoverInput;
-}): Promise<Handover> {
+}): Promise<Handover | null> {
   const data: Partial<Handover> = {};
   for (const key of ["pickupSpot", "returnSpot", "handoverNote"] as const) {
     if (input.values[key] !== undefined) data[key] = input.values[key] || null;
   }
-  const order = await prisma.order.update({
-    where: { id: input.orderId },
+  const { vehicleId } = input.values;
+  const { count } = await prisma.order.updateMany({
+    where: { id: input.orderId, ...(vehicleId ? { vehicleId } : {}) },
     data,
+  });
+  if (count === 0) return null;
+  const order = await prisma.order.findUniqueOrThrow({
+    where: { id: input.orderId },
     select: { pickupSpot: true, returnSpot: true, handoverNote: true },
   });
   await logActivity({

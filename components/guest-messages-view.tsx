@@ -110,6 +110,7 @@ type Order = {
   turoMessagesUrl?: string | null;
   vehicleName?: string | null;
   pickupCode?: string | null;
+  codeToMask?: string | null;
 };
 
 /** One page of conversations, as the page renders and /api/messages/threads returns. */
@@ -783,7 +784,9 @@ export function GuestMessagesView({
    * there. fillIn restores it in the result.
    */
   function maskCode(text: string) {
-    const code = templateContext?.values.pickupCode?.trim();
+    // Also one no longer filled in, after the trip changed cars: it may
+    // still stand in the text.
+    const code = order?.codeToMask?.trim();
     if (!code) return text;
     const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return text.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "g"), "{{pickup_code}}");

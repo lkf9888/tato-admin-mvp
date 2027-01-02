@@ -8,6 +8,7 @@ export const staffShareTaskInclude = {
   order: {
     select: {
       id: true,
+      vehicleId: true,
       renterName: true,
       pickupDatetime: true,
       returnDatetime: true,

@@ -2011,6 +2011,7 @@ export function OrderDetailModal({
             {currentOrder.id ? (
               <OrderHandoverPanel
                 orderId={currentOrder.id}
+                vehicleId={currentOrder.vehicleId}
                 locale={locale}
                 readOnly={readOnly}
                 spots={{

@@ -45,6 +45,7 @@ export type StaffShareTask = {
   vehicle: { id: string; plateNumber: string; nickname: string } | null;
   order: {
     id: string;
+    vehicleId: string;
     renterName: string;
     pickupDatetime: string;
     returnDatetime: string;
@@ -135,6 +136,7 @@ function copy(locale: Locale) {
         addPhotos: "添加照片",
         saved: "已保存",
         failed: "操作失败，请稍后再试。",
+        carChanged: "这一单已经换了车。请刷新页面，再按新车填写。",
         vehicle: "车辆",
         order: "订单",
         language: "语言",
@@ -204,6 +206,7 @@ function copy(locale: Locale) {
         addPhotos: "Add photos",
         saved: "Saved",
         failed: "Something went wrong. Please try again.",
+        carChanged: "This trip has moved to another car. Reload the page, then record where the new car is.",
         vehicle: "Vehicle",
         order: "Order",
         language: "Language",
@@ -348,7 +351,7 @@ export function StaffShareClient({
       body: JSON.stringify(values),
     }).catch(() => null);
     if (!response?.ok) {
-      setNotice(labels.failed);
+      setNotice(response?.status === 409 ? labels.carChanged : labels.failed);
       return false;
     }
     const { spots } = (await response.json()) as {
@@ -766,6 +769,7 @@ function TaskCard({
               labels={labels}
               kind={handoverKind}
               order={task.order}
+              vehicleId={task.vehicle?.id ?? task.order.vehicleId}
               editing={handoverOpen}
               askBeforeComplete={completeAfterSpot}
               readOnly={cancelled}
@@ -1467,7 +1471,7 @@ function CalendarSubscribe({
   );
 }
 
-type HandoverValues = { pickupSpot?: string; returnSpot?: string; handoverNote?: string };
+type HandoverValues = { pickupSpot?: string; returnSpot?: string; handoverNote?: string; vehicleId?: string };
 
 /**
  * Where the car is, on a pickup or return job: the spot for this end of
@@ -1478,6 +1482,7 @@ function TaskHandover({
   labels,
   kind,
   order,
+  vehicleId,
   editing,
   askBeforeComplete,
   readOnly,
@@ -1488,6 +1493,9 @@ function TaskHandover({
   labels: ReturnType<typeof copy>;
   kind: "pickup" | "return";
   order: NonNullable<StaffShareTask["order"]>;
+  /** The car this job shows, which is the one the person is standing at;
+   *  the trip can already be on another until the job catches up. */
+  vehicleId: string;
   editing: boolean;
   askBeforeComplete: boolean;
   readOnly: boolean;
@@ -1499,13 +1507,16 @@ function TaskHandover({
   const spot = order[spotKey];
   const [spotDraft, setSpotDraft] = useState(spot ?? "");
   const [noteDraft, setNoteDraft] = useState(order.handoverNote ?? "");
+  // The car the form was opened for: what is typed is true of that one.
+  const [car, setCar] = useState(vehicleId);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (editing) {
+      setCar(vehicleId);
       setSpotDraft(spot ?? "");
       setNoteDraft(order.handoverNote ?? "");
     }
-  }, [editing, spot, order.handoverNote]);
+  }, [editing, spot, order.handoverNote, vehicleId]);
 
   if (editing) {
     return (
@@ -1545,7 +1556,7 @@ function TaskHandover({
             disabled={busy}
             onClick={async () => {
               setBusy(true);
-              await onSave({ [spotKey]: spotDraft, handoverNote: noteDraft });
+              await onSave({ [spotKey]: spotDraft, handoverNote: noteDraft, vehicleId: car });
               setBusy(false);
             }}
           >

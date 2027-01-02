@@ -80,5 +80,6 @@ export async function PUT(request: Request, { params }: { params: Params }) {
     actor: user.name,
     values: parsed.data,
   });
+  if (!spots) return NextResponse.json({ error: "CAR_CHANGED" }, { status: 409 });
   return NextResponse.json({ spots });
 }

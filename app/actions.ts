@@ -58,6 +58,7 @@ import {
 import { getWorkspaceBookingPolicy } from "@/lib/booking-policy-server";
 import { isRepeatOfflineOrder, recentOfflineOrdersWhere, serializeOfflineOrderCreate } from "@/lib/offline-order-dedupe";
 import { cancellationFields } from "@/lib/order-timeline";
+import { updateOrderAndCar } from "@/lib/order-vehicle-change";
 import { prisma } from "@/lib/prisma";
 import { isVehicleBookable, resolveVehicleDailyRate } from "@/lib/vehicle-pricing";
 import {
@@ -1634,8 +1635,9 @@ export async function saveOfflineOrderAction(formData: FormData) {
   // the first just made instead of a copy (lib/offline-order-dedupe.ts).
   const { order, repeat } = existingOrder
     ? {
-        order: await prisma.order.update({
-          where: { id: existingOrder.id },
+        order: await updateOrderAndCar({
+          orderId: existingOrder.id,
+          actor: user.name,
           data: { ...payload, ...cancellationFields(existingOrder, payload.status) },
         }),
         repeat: false,

@@ -56,6 +56,7 @@ export const activityLabelsBase = {
     owner_retention_basis_applied: "統一了所有車主的費用扣除口徑",
     order_ledger_adjusted: "修改了訂單的會計明細",
     order_handover_updated: "更新了交接位置或說明",
+    order_handover_cleared: "換了車，清空交接資訊",
     import_csv: "已匯入 CSV",
     share_link_created: "已建立共享連結",
     share_link_revoked: "已作廢共享連結",
